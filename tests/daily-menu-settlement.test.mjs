@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMutation, validateItem } from '../lib/inventory.mjs';
-import { torontoLocalDate } from '../lib/daily-menu-settlement.mjs';
+import { settleCurrentDailyMenu, torontoLocalDate } from '../lib/daily-menu-settlement.mjs';
+import { currentDaySettlementCandidate } from '../lib/daily-menu-runner.mjs';
 import { intakePlanFingerprint } from '../lib/intake-draft.mjs';
 
 const DAY='2026-10-26',AT=DAY+'T16:00:00.000Z',MIDNIGHT='2026-10-27T04:00:00.000Z';let seq=0;
@@ -22,6 +23,96 @@ function fixture(extra={}) {
 }
 const settle=(state,fields={},at=MIDNIGHT)=>mutate(state,'settle_daily_menu',{planId:plan(state).id,effectiveDate:plan(state).date,policyStartDate:state.dailyMenuSettlementPolicy.startsOn,confirmed:true,...fields},at);
 const report=(state,mealId,entries,mode='append')=>mutate(state,'record_meal_intake',{planId:plan(state).id,mealId,mode,entries,sourceText:"The user explicitly reported actual intake"},MIDNIGHT);
+const EVENING = DAY + 'T23:00:00.000Z';
+const currentInput = (state, fields = {}) => ({
+  action: 'settle_current_daily_menu', planId: plan(state).id, effectiveDate: DAY,
+  policyStartDate: state.dailyMenuSettlementPolicy.startsOn, confirmed: true, ...fields,
+});
+
+test('current-day eligibility opens at 19:00 Toronto in both daylight and standard time', () => {
+  const day = fixture();
+  assert.equal(currentDaySettlementCandidate(day, DAY, DAY + 'T22:59:59.000Z').reason, 'before_cutoff');
+  assert.equal(currentDaySettlementCandidate(day, DAY, EVENING).ready, true);
+  assert.equal(currentDaySettlementCandidate(day, DAY, '2026-10-27T03:59:59.000Z').ready, true);
+  assert.equal(currentDaySettlementCandidate(day, DAY, MIDNIGHT).reason, 'different_local_date');
+  assert.equal(currentDaySettlementCandidate(day, '2026-10-25', EVENING).reason, 'different_local_date');
+  assert.equal(currentDaySettlementCandidate(day, '2026-10-27', EVENING).reason, 'different_local_date');
+
+  const winterDay = '2026-11-15';
+  const winter = { ...day, plans: [{ ...plan(day), date: winterDay }] };
+  assert.equal(currentDaySettlementCandidate(winter, winterDay, '2026-11-15T23:59:59.000Z').reason, 'before_cutoff');
+  assert.equal(currentDaySettlementCandidate(winter, winterDay, '2026-11-16T00:00:00.000Z').ready, true);
+  assert.equal(currentDaySettlementCandidate(winter, winterDay, '2026-11-16T05:00:00.000Z').reason, 'different_local_date');
+});
+
+test('current-day writer rechecks the policy, exact date, canonical plan and unresolved intake', () => {
+  const day = fixture();
+  const input = currentInput(day);
+  const original = copy(day);
+  assert.throws(() => settleCurrentDailyMenu(day, input, DAY + 'T22:59:59.000Z'), { code: 'DAILY_MENU_BEFORE_CUTOFF' });
+  assert.throws(() => settleCurrentDailyMenu(day, input, MIDNIGHT), { code: 'DAILY_MENU_DATE_CONFLICT' });
+  assert.throws(() => settleCurrentDailyMenu(day, { ...input, planId: 'replacement' }, EVENING), { code: 'DAILY_MENU_PLAN_CONFLICT' });
+  assert.throws(() => settleCurrentDailyMenu(day, { ...input, policyStartDate: '2026-10-25' }, EVENING), { code: 'DAILY_MENU_POLICY_CONFLICT' });
+  const disabled = { ...day, dailyMenuSettlementPolicy: { ...day.dailyMenuSettlementPolicy, enabled: false } };
+  assert.throws(() => settleCurrentDailyMenu(disabled, input, EVENING), { code: 'DAILY_MENU_POLICY_REQUIRED' });
+  const startsTomorrow = { ...day, dailyMenuSettlementPolicy: { ...day.dailyMenuSettlementPolicy, startsOn: '2026-10-27' } };
+  assert.equal(currentDaySettlementCandidate(startsTomorrow, DAY, EVENING).reason, 'before_policy');
+  assert.equal(currentDaySettlementCandidate({ ...day, plans: [] }, DAY, EVENING).reason, 'no_plan');
+  const ambiguous = { ...day, plans: [...day.plans, { ...plan(day), id: 'duplicate-today' }] };
+  assert.throws(() => settleCurrentDailyMenu(ambiguous, input, EVENING), { code: 'DAILY_MENU_AMBIGUOUS' });
+  const closed = { ...day, plans: [{ ...plan(day), status: 'closed_with_actuals' }] };
+  assert.equal(currentDaySettlementCandidate(closed, DAY, EVENING).reason, 'closed_plan');
+  const supplementsOnly = { ...day, plans: [{ ...plan(day), meals: [], supplementOnly: true }] };
+  assert.equal(currentDaySettlementCandidate(supplementsOnly, DAY, EVENING).reason, 'no_food_menu');
+  const pending = { ...day, plans: [{ ...plan(day), intakeDraft: { id: 'draft-needs-review' } }] };
+  assert.equal(currentDaySettlementCandidate(pending, DAY, EVENING).reason, 'pending_intake_draft');
+  assert.throws(() => settleCurrentDailyMenu(pending, input, EVENING), { code: 'INTAKE_DRAFT_PENDING' });
+  assert.deepEqual(day, original);
+});
+
+test('current-day settlement uses the latest menu, preserves prior credits and supports later actual corrections', () => {
+  let day = fixture();
+  const historical = { ...copy(plan(day)), id: 'historical-menu', date: '2026-10-25' };
+  day.plans.push(historical);
+  day = mutate(day, 'patch_meal_plan', {
+    planId: plan(day).id, mode: 'draft',
+    mealPatches: [{ id: 'breakfast', itemPatches: [{ id: 'milk-am', quantity: 160 }] }],
+  });
+  day = mutate(day, 'record_meal_intake', {
+    planId: plan(day).id, mealId: 'lunch', mode: 'complete',
+    entries: [{ id: 'lunch-rice', itemId: 'rice', quantity: 60, unit: 'g', sourceText: 'Ate 60 g.' }],
+  }, DAY + 'T22:00:00.000Z');
+  assert.equal(stock(day, 'rice'), 940);
+  const before = copy(plan(day));
+  const input = currentInput(day, { operationId: 'current-evening', expectedRevision: day.revision });
+  const settled = applyMutation(day, input, EVENING);
+  assert.deepEqual(settled.plans[1], historical);
+  assert.equal(stock(settled, 'rice'), 840);
+  assert.equal(stock(settled, 'milk'), 840);
+  assert.equal(stock(settled, 'beef'), 9);
+  assert.equal(stock(settled, 'creatine'), 1000);
+  assert.deepEqual(plan(settled).meals, before.meals);
+  assert.deepEqual(plan(settled).supplementDoses, before.supplementDoses);
+  assert.equal(plan(settled).dailySettlement.source, 'automatic_menu');
+  assert.deepEqual(plan(settled).dailySettlement.assumedMealIds, ['breakfast', 'dinner']);
+  assert.equal(currentDaySettlementCandidate(settled, DAY, EVENING).reason, 'already_processed');
+  assert.strictEqual(applyMutation(settled, input, EVENING), settled);
+  assert.strictEqual(mutate(settled, input.action, currentInput(settled), EVENING), settled);
+  assert.strictEqual(settle(settled), settled);
+  assert.throws(() => applyMutation(day, { ...input, expectedRevision: day.revision - 1 }, EVENING), { code: 'REVISION_CONFLICT' });
+
+  const corrected = mutate(settled, 'record_meal_intake', {
+    planId: plan(settled).id, mealId: 'dinner', mode: 'complete',
+    entries: [
+      { id: 'dinner-rice', itemId: 'rice', quantity: 80, unit: 'g', sourceText: 'Ate only 80 g.' },
+      { id: 'dinner-beef', itemId: 'beef', quantity: 1, unit: '袋', sourceText: 'Ate one bag.' },
+    ],
+  }, '2026-10-27T01:05:00.000Z');
+  assert.equal(stock(corrected, 'rice'), 860);
+  assert.equal(stock(corrected, 'beef'), 9);
+  assert.equal(plan(corrected).meals.find(meal => meal.id === 'dinner').actualTime, null);
+  assert.deepEqual(plan(corrected).dailySettlement.assumedMealIds, ['breakfast']);
+});
 
 test('midnight settles the latest complete saved menu independently of personal marks, without inventing actuals or supplement intake',()=>{
   const original=fixture();

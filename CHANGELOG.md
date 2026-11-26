@@ -2,6 +2,11 @@
 
 This log records application changes. Private inventory, health records and audit events are not release notes and are not published here.
 
+## 2026-11-26
+
+- Added a revision-checked, explicit-date settlement path for the current Toronto day from 19:00. It uses the latest saved menu and adjusts prior debits by the difference. Earlier dates and unsubmitted intake drafts are excluded from this path.
+- Updated the Daily Meals settings to show when scheduled settlement is allowed. The timing comes from the scheduled task.
+
 ## 2026-11-06
 
 - Exposed current personal food checkmarks as read-only advisory context in targeted Chat reads, with canonical row identities, saved timestamps and display-meal placement. Explicit requests to settle selected foods still use actual records and prior accounting credits; checkmarks alone never record intake or deduct stock, and unchecked food is not treated as uneaten.

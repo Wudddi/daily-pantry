@@ -62,7 +62,9 @@ See [architecture](docs/architecture.md), [accounting rules](docs/daily-menu-acc
 
 `.openai/hosting.json` is an identity-free template. A separate hosted instance needs its own project, `BUCKET` R2 binding and trusted authentication layer. Never reuse another instance's project identity or expose a server that trusts arbitrary client-supplied identity headers. The mock identity is only for loopback development.
 
-Current storage reads and writes one JSON object per user with revision and ETag checks. Partitioning older history away from current state is planned work. Unattended day-end settlement needs an external trigger; the browser is not an always-running scheduler. Its default policy timezone is `America/Toronto` and must be reviewed for a new instance.
+Current storage reads and writes one JSON object per user with revision and ETag checks. Partitioning older history away from current state is planned work. Unattended settlement requires an enabled settlement rule and an external scheduled task.
+
+To settle one date, pass the current `America/Toronto` date to `settle_due_daily_menus`. The explicit-date path opens at 19:00 Toronto time and skips past dates, missing or ambiguous menus, and dates with an unsubmitted intake draft. Preview first with `dryRun: true`, then pass the returned `revision` as `expectedRevision` with `dryRun: false` to apply the latest saved menu for that date. Existing debits are credited and repeated runs for the same date do not deduct again. Calls without a date retain the legacy completed-day path.
 
 Nutrition values retain their label, recipe or estimate provenance. Unknown values are not silently zero; the app does not prescribe a supplement regimen.
 

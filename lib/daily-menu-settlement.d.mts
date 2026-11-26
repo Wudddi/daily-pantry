@@ -7,3 +7,4 @@ export function dailyMenuPlannedFingerprint(plan:any):string;
 export function dailyMenuAccountingPlan(plan:any):any;
 export function dailyMenuAssumedMealIds(plan:any):string[];
 export function prepareDailyMenuSettlement(state:any,plan:any,payload:unknown,at:string):{noChange:true;detail:string}|{noChange:false;plan:any};
+export function settleCurrentDailyMenu(state:any,payload:unknown,at:string):{noChange:true;detail:string}|{noChange:false;plan:any};

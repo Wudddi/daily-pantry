@@ -52,7 +52,7 @@ export type DietAction =
   | { action: 'sync_food_plan'; planId: string; expectedFingerprint: string }
   | { action: 'add_food_to_meal'; planId: string; mealId: string; itemId: string; quantity: number; expectedDraftVersion?: string | null }
   | ({ action: 'set_food_personal_check' } & PersonalFoodCheckInput)
-  | { action: 'settle_daily_menu'; planId: string; effectiveDate: string; policyStartDate: string; confirmed: true }
+  | { action: 'settle_daily_menu' | 'settle_current_daily_menu'; planId: string; effectiveDate: string; policyStartDate: string; confirmed: true }
   | { action: 'apply_checklist_intake'; planId: string; draft: IntakeDraftInput; expectedDraftVersion: null }
   | { action: 'save_intake_draft'; planId: string; draft: IntakeDraftInput; expectedDraftVersion: string | null }
   | { action: 'submit_intake_draft'; planId: string; draftId: string; baseFingerprint: string; expectedDraftVersion: string }
