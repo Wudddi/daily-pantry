@@ -4,6 +4,8 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-08
 
+- Recognize yellow sugar and plain gelatine labelled with the flavour after the product name.
+
 - Split baking ingredients, pickled vegetables, spices and dried goods into inventory categories. Existing products can be grouped by name or alias and categorized in the editor.
 - Added available baking ingredients to the first inventory planning page and to recipe searches when editing meals. The assistant can match a familiar recipe to current stock and scale ingredient nutrition to the planned portion.
 

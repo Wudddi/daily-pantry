@@ -20,6 +20,8 @@ test('English and Chinese product identities identify recipe ingredients across 
     ['Baking Soda', 'condiment', 'leavener'],
     ['马铃薯淀粉', 'condiment', 'starch'],
     ['Unflavored Gelatin', 'other', 'gelling_agent'],
+    ['Gelatine Original Unflavoured', 'condiment', 'gelling_agent'],
+    ['Soft Yellow Sugar', 'condiment', 'sweetener'],
     ['Stevia packets', 'condiment', 'sweetener'],
   ]) {
     assert.equal(bakingIngredientKind(item(name, category)), kind, name);
