@@ -30,7 +30,7 @@ test('attention uses only explicit current facts and keeps supplements and condi
   assert.equal(priorities.metadata(items.find(v => v.id === 'fresh')).freshnessHint.group, 'fresh_first');
   for (const id of ['fish-oil', 'mustard', 'empty-tail', 'pending-tail']) assert.deepEqual(priorities.metadata(items.find(v => v.id === id)), {});
   for (const id of ['negative', 'frozen']) assert.equal(priorities.metadata(items.find(v => v.id === id)).freshnessHint.group, 'frozen_flexible');
-  assert.deepEqual(priorities.coverage.availableRoleTotals, { food: 7, condiment: 1, supplement: 1 });
+  assert.deepEqual(priorities.coverage.availableRoleTotals, { food: 7, baking: 0, condiment: 1, supplement: 1 });
   assert.equal(inventoryPlanningRole(items.find(v => v.id === 'fish-oil')), 'supplement');
   assert.match(PLANNING_PRIORITY_RULES.join(''), /tie breakers, never quotas or forced pairings/);
 });
@@ -116,7 +116,7 @@ test('full stock coverage survives all priority pages with category totals and n
   } while (cursor !== null);
   assert.equal(all.length, 140);
   assert.deepEqual(new Set(all.map(v => v.id)), new Set(source.items.map(v => v.id)));
-  for (const role of ['food', 'condiment', 'supplement']) assert.equal(first.candidateCoverage.availableRoleTotals[role],
+  for (const role of ['food', 'baking', 'condiment', 'supplement']) assert.equal(first.candidateCoverage.availableRoleTotals[role],
     all.filter(v => v.status === 'available' && v.quantity !== 0 && inventoryPlanningRole(v) === role).length);
   assert.equal(Object.values(first.candidateCoverage.availableFoodCategoryTotals).reduce((a, b) => a + b, 0), first.candidateCoverage.availableRoleTotals.food);
   assert.equal(JSON.stringify(source), before);

@@ -18,6 +18,7 @@ export type NutrientKey = 'kcal' | 'protein' | 'carbs' | 'fat';
 export type PlanningItem = Pick<FoodItem, 'id' | 'name' | 'category' | 'quantity' | 'unit' | 'status' | 'priority' | 'gramsPerUnit' | 'confirmedAt' | 'updatedAt'> & Partial<Pick<FoodItem, 'brand' | 'location' | 'notes' | 'ingredients' | 'supplementFacts' | 'freshness'>> & PlanningPriorityMetadata & {
   nutrition: Omit<FoodNutrition, 'sourceText' | 'nutrientSources' | 'sourceNote'> & { nutrientSources: Record<NutrientKey, NutritionSource>; sourceNote?: string };
   aliases?: string[];
+  storedCategory?: FoodItem['category']; bakingIngredientKind?: string;
   accountingContext?: ItemAccountingContext; bookQuantity?: number | null;
   textTruncated: boolean;
 };
@@ -59,6 +60,10 @@ export type PlanningInventoryFirstPage = PlanningInventoryPageBase & FoodPrefere
   contextIncluded: true; requiresFirstPage: false;
   plans: PlanningPlanIndex[];
   candidateCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['coverage'];
+  bakingIngredients: {
+    total: number; included: number; truncated: boolean; instructions?: string;
+    items: { id: string; name: string; kind: string; quantity: number | null; unit: Unit }[];
+  };
   recentMenuCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['recentMenuCoverage'];
   dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy;
   inventoryAccountingSummary?: { pendingPlanCount: number; pendingItemCount: number; instructions: string };
@@ -79,7 +84,7 @@ export type PlanningInventoryContinuation = PlanningInventoryPageBase & {
   contextCharBudget?: never; preferencesJsonCharacters?: never; preferencesContextJsonCharacters?: never;
   rules?: never; supplementScheduleReference?: never;
   plans?: never; planSummary?: never; contextSummary?: never; contextTruncated?: never;
-  candidateCoverage?: never; recentMenuCoverage?: never; selectionRules?: never;
+  candidateCoverage?: never; bakingIngredients?: never; recentMenuCoverage?: never; selectionRules?: never;
   mealPatternReferences?: never;
   inventoryAccountingSummary?: never; dailyMenuSettlementPolicy?: never;
 };

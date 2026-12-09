@@ -2296,5 +2296,18 @@
   "The same food layout source cannot be moved twice in one request.": "同一食物记录不能在一次操作中重复移动。",
   "Saved food layout requires review.": "已保存的餐次编排需要核对，请刷新记录。",
   "Saved food layout has duplicate source records.": "已保存的餐次编排存在重复来源记录，请先核对。",
-  "Food layout history requires review before another edit.": "餐次编排历史需要先核对，暂不能继续编辑。"
+  "Food layout history requires review before another edit.": "餐次编排历史需要先核对，暂不能继续编辑。",
+  "Baking ingredients": "烘焙原料",
+  "Pickled sides": "腌菜咸菜",
+  "Herbs and spices": "香草香料",
+  "Dried ingredients": "干货干料",
+  "Sauces and seasonings": "酱料调味品",
+  "Savory pantry": "佐餐与调味",
+  "Foods are grouped by category, with priority items first.": "按分类显示，优先使用的食物排在前面。",
+  "Ingredients for baking and dessert recipes.": "制作烘焙和甜点时可选用的配方原料。",
+  "Pickled sides, herbs, spices, dried ingredients and sauces.": "腌菜、香料、干货和酱料。",
+  "Add baking ingredient": "添加烘焙原料",
+  "Add pantry ingredient": "添加佐餐食材",
+  "Available in the daily food section": "全天食物中当前可用的库存",
+  "Category selection must be a boolean.": "分类固定标记必须为真或假。"
 }

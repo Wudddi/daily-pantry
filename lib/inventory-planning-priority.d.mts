@@ -6,13 +6,13 @@ export type PlanningPriorityMetadata = {
   lastAcceptedMenuDate?: string;
 };
 export const PLANNING_PRIORITY_RULES: string[];
-export function inventoryPlanningRole(item: Pick<FoodItem, 'category'>): 'food' | 'condiment' | 'supplement';
+export function inventoryPlanningRole(item: Pick<FoodItem, 'category'> & Partial<Pick<FoodItem, 'name' | 'categoryPinned' | 'aliases'>>): 'food' | 'baking' | 'condiment' | 'supplement';
 export function inventoryItemAvailable(item: Pick<FoodItem, 'status' | 'quantity'>): boolean;
 export function inventoryPlanningPriorities(state: unknown, targetDate: string): {
   compare: (a: FoodItem, b: FoodItem) => number;
   metadata: (item: FoodItem) => PlanningPriorityMetadata;
   coverage: {
-    source: 'all_paged_inventory_items'; availableRoleTotals: Record<'food' | 'condiment' | 'supplement', number>;
+    source: 'all_paged_inventory_items'; availableRoleTotals: Record<'food' | 'baking' | 'condiment' | 'supplement', number>;
     availableFoodCategoryTotals: Record<string, number>; freshnessGroupTotals: Record<string, number>; instructions: string;
   };
   recentMenuCoverage: {

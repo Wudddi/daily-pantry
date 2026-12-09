@@ -61,9 +61,10 @@ export type FoodPlanEditContext = FoodPreferencesContext & {
   supplements: { preserve: true; count: number; actualDoseCount: number; reportedDoseCount: number };
   dailyNutritionSummary: FoodPlanNutritionSummary;
   inventoryCandidates: { total: number; included: number; truncated: boolean; missingItemIds: string[]; missingItemCount: number;
+    bakingMatches?: { total: number; itemIds: string[]; truncated: boolean; instructions: string };
     selectionInstructions: string;
     excludedSupplementItemIds: string[]; excludedSupplementItemCount: number;
-    items: ({ id: string; name: string; aliases?: string[]; brand: string; category: string; origin: 'target' | 'explicit' | 'query';
+    items: ({ id: string; name: string; aliases?: string[]; brand: string; category: string; storedCategory?: string; bakingIngredientKind?: string; origin: 'target' | 'explicit' | 'query';
       quantity: number | null; unit: string; status: string; priority: boolean; canUse: boolean; gramsPerUnit: number | null;
       nutrition: EditNutrition; confirmedAt: string | null; updatedAt: string | null;
       location: string; freshness?: FoodFreshness;

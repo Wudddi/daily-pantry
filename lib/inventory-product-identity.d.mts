@@ -1,5 +1,5 @@
 export type ProductIdentity = {
-  id?: string; name?: string; aliases?: string[]; brand?: string; category?: string; unit?: string;
+  id?: string; name?: string; aliases?: string[]; brand?: string; category?: string; categoryPinned?: boolean; unit?: string;
   status?: string; gramsPerUnit?: number | null;
   nutrition?: { source?: string; nutrientSources?: Partial<Record<string, string>> };
 };

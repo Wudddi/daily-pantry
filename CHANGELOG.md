@@ -2,6 +2,11 @@
 
 This log records application changes. Private inventory, health records and audit events are not release notes and are not published here.
 
+## 2026-12-08
+
+- Split baking ingredients, pickled vegetables, spices and dried goods into inventory categories. Existing products can be grouped by name or alias and categorized in the editor.
+- Added available baking ingredients to the first inventory planning page and to recipe searches when editing meals. The assistant can match a familiar recipe to current stock and scale ingredient nutrition to the planned portion.
+
 ## 2026-11-26
 
 - Added a revision-checked, explicit-date settlement path for the current Toronto day from 19:00. It uses the latest saved menu and adjusts prior debits by the difference. Earlier dates and unsubmitted intake drafts are excluded from this path.

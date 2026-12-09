@@ -1,6 +1,6 @@
 import type { InventoryReconciliationHistoryEntry } from './food-balance-reconciliation.mjs';
 import type { DailyMenuSettlementPolicy } from './daily-menu-policy.mjs';
-export type Category = 'prepared' | 'vegetable' | 'fruit' | 'nuts' | 'bread' | 'dessert' | 'condiment' | 'protein' | 'staple' | 'supplement' | 'other';
+export type Category = 'prepared' | 'vegetable' | 'fruit' | 'nuts' | 'bread' | 'dessert' | 'baking' | 'pickled' | 'spice' | 'dried_goods' | 'condiment' | 'protein' | 'staple' | 'supplement' | 'other';
 export type Unit = 'g' | 'ml' | '袋' | '个' | '片' | '份' | '包' | '罐' | '条' | '粒' | '滴';
 export type NutritionSource = 'label' | 'recipe' | 'estimate' | 'unknown';
 export type FoodNutrition = {
@@ -14,7 +14,7 @@ export type FoodFreshness = {
   userConsumeByDate: string | null; sourceText: string;
 };
 export type FoodItem = {
-  id: string; name: string; category: Category; brand: string; aliases?: string[];
+  id: string; name: string; category: Category; categoryPinned?: boolean; brand: string; aliases?: string[];
   quantity: number | null; unit: Unit; status: 'available' | 'depleted' | 'archived' | 'pending';
   priority: boolean; location: '冷冻' | '冷藏' | '常温' | '';
   nutrition: FoodNutrition; gramsPerUnit: number | null;

@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inventoryViewItems, inventoryScopeCounts, groupInventoryItems, isInventoryArchived } from '../lib/inventory-organization.mjs';
+import { applyMutation, validateItem } from '../lib/inventory.mjs';
+import { matchExistingProducts } from '../lib/inventory-product-identity.mjs';
 const food=(id,category='protein',patch={})=>({id,name:id,category,quantity:1,status:'available',priority:false,nutrition:{kcal:100,protein:10,carbs:5,fat:3},...patch});
 test('daily foods, supplements, condiments and reusable archive are disjoint and retain all records',()=>{
  const items=[food('beef'),food('pending','prepared',{status:'pending',quantity:null}),food('fishoil','supplement'),food('mustard','condiment'),food('finished','protein',{status:'depleted',quantity:0}),food('old','bread',{status:'archived'}),food('legacy-zero','vegetable',{quantity:0})];
- assert.deepEqual(inventoryScopeCounts(items),{food:2,supplement:1,condiment:1,archive:3});
+ assert.deepEqual(inventoryScopeCounts(items),{food:2,baking:0,supplement:1,condiment:1,archive:3});
  const ids=['food','supplement','condiment','archive'].flatMap(scope=>inventoryViewItems(items,{scope}).map(item=>item.id));
  assert.equal(new Set(ids).size,items.length);assert.equal(ids.length,items.length);
  assert.deepEqual(inventoryViewItems(items).map(x=>x.id),['pending','beef']);
@@ -30,4 +32,40 @@ test('filters and alias search stay in scope, exclude unknown supplements from m
  assert.equal(inventoryViewItems(items,{query:'旧标签'}).length,0);
  assert.deepEqual(inventoryViewItems(items,{scope:'archive',query:'旧标签'}).map(x=>x.id),['old-yogurt']);
  assert.deepEqual(items,original);
+});
+
+test('legacy pantry foods share groups and counts with manually classified products', () => {
+  const cocoa = food('cocoa','condiment',{ name:'Cocoa powder' });
+  const basil = food('basil','condiment',{ name:'Rubbed basil' });
+  const kimchi = food('kimchi','pickled');
+  const dried = food('dried','dried_goods');
+  const flour = food('flour','baking',{ quantity:null });
+  const empty = food('old cocoa','baking',{ quantity:0,status:'depleted' });
+  const items = [cocoa,basil,kimchi,dried,flour,empty];
+  assert.deepEqual(inventoryScopeCounts(items),{food:0,baking:2,condiment:3,supplement:0,archive:1});
+  assert.deepEqual(inventoryViewItems(items,{scope:'baking'}).map(i=>i.id),['cocoa','flour']);
+  assert.deepEqual(groupInventoryItems(inventoryViewItems(items,{scope:'condiment'})).map(g=>g.category),['pickled','spice','dried_goods']);
+  assert.deepEqual(inventoryViewItems(items,{scope:'condiment',category:'spice'}).map(i=>i.id),['basil']);
+  assert.deepEqual(inventoryViewItems(items,{scope:'archive',category:'baking'}),[empty]);
+  assert.equal(cocoa.category,'condiment');
+  assert.deepEqual(matchExistingProducts([cocoa],{...cocoa,id:'repurchase',category:'baking'}).map(i=>i.id),['cocoa']);
+});
+
+test('category edits preserve inventory baseline and honor explicit selection on later updates', () => {
+  const at='2026-12-08T16:00:00.000Z';
+  for (const category of ['baking','pickled','spice','dried_goods']) {
+    assert.equal(validateItem(food(category,category,{unit:'g'}),at).category, category);
+  }
+  const cocoa=validateItem(food('cocoa','condiment',{name:'Cocoa powder',unit:'g',quantityBaselineToken:'count-original'}),at);
+  let state={schemaVersion:1,items:[cocoa],revision:0,events:[],operationIds:[],preferences:[],plans:[],updatedAt:at};
+  const edit=(operationId,fields)=>applyMutation(state,{action:'upsert',operationId,expectedRevision:state.revision,item:{id:cocoa.id,...fields}},at);
+  assert.deepEqual(inventoryViewItems(state.items,{scope:'baking'}).map(i=>i.id),[cocoa.id]);
+  state=edit('choose-condiment',{category:'condiment',categoryPinned:true});
+  state=edit('change-priority',{priority:true});
+  assert.equal(state.items[0].categoryPinned,true);
+  assert.equal(inventoryViewItems(state.items,{scope:'baking'}).length,0);
+  assert.deepEqual(inventoryViewItems(state.items,{scope:'condiment'}).map(i=>i.id),[cocoa.id]);
+  assert.equal(state.items[0].quantityBaselineToken,cocoa.quantityBaselineToken);
+  assert.deepEqual(state.items[0].nutrition,cocoa.nutrition);
+  assert.equal(state.items[0].quantity,cocoa.quantity);
 });
