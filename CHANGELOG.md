@@ -4,6 +4,9 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-14
 
+- Confirm checked portions or a whole meal from the checklist. The preview shows additional intake separately from stock movement. A check alone still changes no stock. Partial reports, unsaved edits and corrections stay in the same view.
+- Confirmation uses the current menu, original meal lines, earlier reports and settled amounts. Retries, later meal completion and day-end settlement retain existing debits. A stale confirmation requires a fresh preview.
+- Inventory discrepancies and pending item status now have separate lists. Users can explicitly retain a package count for weighed servings. Reports still contribute to nutrition, without guessing package fractions or charging old servings to a later purchase.
 - Long product names and activity notes wrap within the mobile inventory page. Recent activity shows the latest changes first and identifies reviewed food without implying a new withdrawal.
 - The inventory review list compares reported intake with posted credits by date. Confirmed, already-covered records can be closed with evidence without changing quantities or rewriting debits. Replayed reports stay covered, and changed historical facts reopen review.
 - Meal totals now honor explicit skips and corrected quantities. Forecasts for later dates subtract only outstanding earlier meals. Changing a recipe portion and moving part of it to another meal have separate controls.

@@ -22,6 +22,7 @@ export type IntakeDraftEditorProps = {
   mutate: (action: string, payload: Record<string, unknown>, message: string) => Promise<boolean>;
   refresh: () => Promise<unknown>;
   onAddFood?: (mealId: string) => void;
+  onDirtyChange?: (pending: boolean) => void;
 };
 
 const slots: Record<string, string> = { breakfast: uiText("Breakfast"), lunch: uiText("Lunch"), dinner: uiText("Dinner"), snack: uiText("Snack"), other: uiText("Other") };
@@ -58,7 +59,7 @@ export function IntakeProgressSummary({ totals }: { totals: DraftView['totals'] 
   </div>)}</div>;
 }
 
-export default function IntakeDraftEditor({ plan, items, revision, busy, error = '', mutate, refresh, onAddFood }: IntakeDraftEditorProps) {
+export default function IntakeDraftEditor({ plan, items, revision, busy, error = '', mutate, refresh, onAddFood, onDirtyChange }: IntakeDraftEditorProps) {
   const base = useMemo(() => intakeDraftView(plan, items), [plan, items]);
   const [draft, setDraft] = useState<EditorDraft>(() => editorDraft(base));
   const [expectedDraftVersion, setExpectedDraftVersion] = useState<string | null | undefined>(base.draftVersion);
@@ -75,6 +76,7 @@ export default function IntakeDraftEditor({ plan, items, revision, busy, error =
   const stale = view.stale || draft.baseFingerprint !== base.baseFingerprint;
   const draftConflict = expectedDraftVersion === undefined || expectedDraftVersion !== base.draftVersion;
   const blocked = busy || writing || readOnly, hasInvalid = Object.values(invalidInputs).some(Boolean);
+  useEffect(() => { onDirtyChange?.(dirty || writing || hasInvalid); }, [dirty, writing, hasInvalid, onDirtyChange]);
   const canWrite = !blocked && !stale && !draftConflict && !preview.error && !hasInvalid;
   const hasDraft = base.hasDraft, hasEdits = dirty || view.hasChanges;
   const transferOnly = draft.transfers.length > 0 && draft.consumed.length === 0

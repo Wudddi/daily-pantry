@@ -74,6 +74,21 @@ function mount(initial, stored, mutateResult) {
     async click(label) { const target = button(label); assert.ok(target, 'missing ' + label); assert.ok(!target.props.disabled, label + ' is disabled'); target.props.onClick(); await new Promise(resolve => setImmediate(resolve)); } };
 }
 
+test('inline checklist shortcuts stay locked while local corrections or recovered inputs are pending', async () => {
+  const p=plan(false), events=[];
+  const editor=mount(p);
+  editor.render({onDirtyChange:pending=>events.push(pending)});
+  assert.equal(events.at(-1),false);
+  editor.edit('48');
+  assert.equal(events.at(-1),true);
+  const restored=mount(p,JSON.parse([...editor.storage.values()][0]));
+  restored.render({onDirtyChange:pending=>events.push(pending)});
+  assert.equal(events.at(-1),true);
+  await restored.click("Discard draft");restored.render();
+  assert.equal(events.at(-1),false);
+  assert.equal(restored.calls.length,0);
+});
+
 test('save uses the edit-start cloud content token after an unrelated refresh, not only the shared draft ID', async () => {
   const p = plan(), initialVersion = intakeDraftVersion(p.intakeDraft), editor = mount(p);
   editor.edit('45');

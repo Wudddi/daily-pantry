@@ -49,14 +49,14 @@ test('settlement controls are collapsed below meal content with the saved status
   assert.match(enabled, /Disable auto settlement/);
 });
 
-test('planning prompt feedback follows the selected date, including clipboard failure and a late response', async () => {
+async function mountDietRecords(state=null) {
   // Isolated top-level hook host, with no system clipboard access.
   const url = await componentUrl('diet-records.tsx');
   const source = Buffer.from(url.split(',')[1], 'base64').toString();
   const host = `
     const cells = [];
     let cursor = 0;
-    export function render() { cursor = 0; return DietRecords({state:null, error:''}); }
+    export function render(state) { cursor = 0; return DietRecords({state, error:''}); }
     function useMemo(factory) { return factory(); }
     function useState(initial) {
       const index = cursor++;
@@ -68,9 +68,32 @@ test('planning prompt feedback follows the selected date, including clipboard fa
     const navigator = { clipboard };
   `;
   const compiled = source.replace(/^import .* from .*react\/index\.js";$/m, '') + host;
-  const {render, clipboard} = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+  const {render, clipboard} = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64') + (state ? '#checklist' : '#prompt'));
   const nodes = element => React.Children.toArray(element).flatMap(item => React.isValidElement(item) ? [item, ...nodes(item.props.children)] : []);
-  const get = predicate => nodes(render()).find(node => predicate(node.props));
+  const get = predicate => nodes(render(state)).find(node => predicate(node.props));
+  return {get, clipboard, tree:() => render(state)};
+}
+
+test('manual corrections stay inside Records and adjustments and share local draft state with intake confirmation',async()=>{
+  const state={revision:2,plans:[plan()],items:[],inventoryReconciliationHistory:[],events:[],eventHistory:[]};
+  const {get,tree}=await mountDietRecords(state);
+  get(props=>props.id==='diet-checklist-tab').props.onClick();
+  const html=renderToStaticMarkup(tree());
+  assert.doesNotMatch(html,/diet-intake-tab|diet-intake-content/);
+  assert.match(html,/<div id="diet-checklist-content"[^>]*>[\s\S]*Confirm checked foods[\s\S]*<details class="diet-inline-corrections"><summary>Partial intake and corrections<\/summary><section class="intake-editor"/);
+  const reportDirty=get(props=>typeof props.onDirtyChange==='function').props.onDirtyChange;
+  const checklist=()=>get(props=>typeof props.onOpenAdvanced==='function');
+  assert.equal(checklist().props.accountingContext,state);
+  reportDirty(true);assert.equal(checklist().props.hasLocalDraft,true);
+  get(props=>props.id==='diet-meals-tab').props.onClick();
+  assert.ok(get(props=>typeof props.onDirtyChange==='function'),'keep unsaved corrections mounted while hidden');
+  get(props=>props.id==='diet-checklist-tab').props.onClick();
+  assert.equal(checklist().props.hasLocalDraft,true);
+  reportDirty(false);assert.equal(checklist().props.hasLocalDraft,false);
+});
+
+test('planning prompt feedback follows the selected date, including clipboard failure and a late response', async () => {
+  const {get,clipboard}=await mountDietRecords();
   const byLabel = label => get(props => props['aria-label'] === label);
   const copy = () => get(props => props.className === 'button primary').props.onClick();
   const nextDate = () => byLabel('Next meal date').props.onClick();

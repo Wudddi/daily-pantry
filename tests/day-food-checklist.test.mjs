@@ -83,16 +83,97 @@ function mount(mutator,initialState=fixture()){const host=hooks.host(),calls=[];
   return{calls,render:renderActual,get tree(){return tree;},get state(){return state;},find:predicate=>find(tree,predicate),
     click(label){const button=find(tree,node=>node.type==='button'&&(node.props['aria-label']===label||text(node).trim()===label));assert(button,'missing '+label);assert(!button.props.disabled,'disabled '+label);button.props.onClick();renderActual();return pause();}};
 }
-test('record intake and resume draft are directly reachable without checking or writing food',async()=>{
-  for (const pending of [false,true]) {
+test('saved drafts and unsaved local edits route to review and cannot be submitted by either shortcut',async()=>{
+  for (const saved of [false,true]) {
     const initial=fixture();
-    if (pending) initial.plans[0].intakeDraft={id:'demo-pending',baseFingerprint:'demo',consumed:[],transfers:[],completedMealIds:[]};
+    if (saved) initial.plans[0].intakeDraft={id:'demo-pending',baseFingerprint:'demo',consumed:[],transfers:[],completedMealIds:[]};
     const ui=mount(undefined, initial),before=structuredClone(initial);
     let opened=0;
-    ui.render({onOpenAdvanced:()=>{opened++;}});
-    await ui.click(pending ? 'Review intake draft' : 'Record intake');
+    ui.render({onOpenAdvanced:()=>{opened++;},hasLocalDraft:!saved});
+    assert.equal(ui.find(n=>n.type==='button' && text(n)==='Confirm checked foods'),null);
+    const full=ui.find(n=>n.props?.['aria-label']==='Confirm entire meal · Lunch');
+    assert.equal(full.props.disabled,true);full.props.onClick();ui.render();
+    assert.equal(ui.find(n=>n.props?.input?.scope),null);
+    await ui.click('Review intake draft');
     assert.equal(opened,1);assert.equal(ui.calls.length,0);assert.deepEqual(ui.state,before);
   }
+});
+
+function previewDialog(ui){
+  const element=ui.find(n=>n.props?.input?.scope);
+  assert.ok(element,'missing confirmation preview');
+  const host=hooks.host();let tree;
+  function render(overrides={}){
+    hooks.begin(host);tree=element.type({...element.props,...overrides});hooks.effects(host);
+  }
+  render();
+  return {render,get tree(){return tree;},button(label){
+    const button=find(tree,n=>n.type==='button'&&text(n)===label);assert.ok(button,'missing '+label);return button;
+  }};
+}
+
+test('checked intake previews only saved selections and needs explicit confirmation before deducting',async()=>{
+  const ui=mount();
+  assert.equal(ui.find(n=>n.type==='button'&&text(n)==='Confirm checked foods').props.disabled,true);
+  await ui.click('Check Lunch · Rice');await pause();ui.render();
+  const before=structuredClone(ui.state);
+  const accountingContext={events:ui.state.events,inventoryReconciliationHistory:[],eventHistory:[]};
+  ui.render({accountingContext});
+  await ui.click('Confirm checked foods');
+  assert.equal(ui.find(n=>n.props?.input?.scope).props.accountingContext,accountingContext);
+  let preview=previewDialog(ui);
+  assert.match(text(preview.tree),/New intake.*\+200 g.*Stock to deduct.*−200 g/);
+  assert.doesNotMatch(text(preview.tree),/Eggs/);
+  preview.button('Cancel').props.onClick();ui.render();
+  assert.deepEqual(ui.state,before);assert.equal(ui.calls.length,1);
+  await ui.click('Confirm checked foods');
+  preview=previewDialog(ui);
+  const submit=preview.button('Save intake');
+  assert.equal(submit.props.disabled,false);
+  submit.props.onClick();submit.props.onClick();await pause();ui.render();
+  assert.equal(ui.calls.length,2);assert.equal(ui.calls[1].action,'confirm_checklist_intake');
+  const {scope,expectedRevision,expectedFingerprint,confirmed}=ui.calls[1].payload;
+  assert.equal(ui.calls[1].payload.accountingContext,undefined);
+  assert.equal(scope,'checked');assert.equal(expectedRevision,before.revision);assert.ok(expectedFingerprint);assert.equal(confirmed,true);
+  assert.equal(ui.state.items.find(item=>item.id==='rice').quantity,800);
+  assert.equal(ui.state.items.find(item=>item.id==='egg').quantity,1000);
+  assert.notEqual(ui.state.plans[0].meals.find(m=>m.id==='lunch').state,'completed');
+  await ui.click('Confirm entire meal · Lunch');
+  const rest=previewDialog(ui);
+  assert.match(text(rest.tree),/\+50 g/);assert.doesNotMatch(text(rest.tree),/\+200 g/);
+  rest.button('Save intake').props.onClick();await pause();ui.render();
+  assert.equal(ui.state.items.find(item=>item.id==='rice').quantity,800);
+  assert.equal(ui.state.items.find(item=>item.id==='egg').quantity,950);
+  assert.equal(ui.state.plans[0].meals.find(m=>m.id==='lunch').state,'completed');
+  assert.match(text(mealNode(ui,'lunch')),/Meal recorded/);
+  assert.equal(ui.find(n=>n.props?.['aria-label']==='Confirm entire meal · Lunch'),null);
+});
+
+test('whole meal previews unchecked foods, disables stale confirmation and retries the original request after a lost reply',async()=>{
+  const ui=mount(async()=>false);
+  await ui.click('Confirm entire meal · Dinner');
+  let dialog=previewDialog(ui);
+  assert.match(text(dialog.tree),/Includes unchecked foods/);
+  assert.match(text(dialog.tree),/Meals to complete Dinner/);
+  dialog.render({revision:ui.state.revision+1});
+  const stale=dialog.button('Save intake');assert.equal(stale.props.disabled,true);stale.props.onClick();
+  assert.equal(ui.calls.length,0);
+  dialog.button('Cancel').props.onClick();ui.render();await ui.click('Confirm entire meal · Dinner');
+  dialog=previewDialog(ui);dialog.button('Save intake').props.onClick();await pause();dialog.render();
+  dialog.button('Retry same action').props.onClick();await pause();
+  assert.equal(ui.calls.length,2);assert.deepEqual(ui.calls[0],ui.calls[1]);
+  assert.equal(ui.calls[0].payload.mealId,'dinner');assert.equal(ui.calls[0].payload.scope,'meal');
+});
+
+test('an optimistic check never enables confirmation until acknowledged',async()=>{
+  let finish;
+  const ui=mount(async()=>new Promise(resolve=>{finish=resolve;}));
+  await ui.click('Check Lunch · Rice');ui.render();
+  const shortcut=ui.find(n=>n.type==='button'&&text(n)==='Confirm checked foods');
+  assert.equal(shortcut.props.disabled,true);shortcut.props.onClick();ui.render();
+  assert.equal(ui.find(n=>n.props?.input?.scope),null);
+  finish(false);await pause();ui.render();
+  assert.equal(ui.find(n=>n.props?.['aria-label']==='Confirm entire meal · Lunch').props.disabled,true);
 });
 
 test('one meal click saves private checks without changing actual intake, completion, supplements or stock',async()=>{

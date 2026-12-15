@@ -6,12 +6,13 @@ import { unitLabel, storageLabel } from '@/lib/english-display.mjs';
 import { ArrowRightLeft, Check, ChevronDown, Loader2, MoreHorizontal, Plus, X } from 'lucide-react';
 import type { DietPlan, MealPlanPatch } from '@/lib/diet-types';
 import type { FoodItem } from '@/lib/inventory-types';
-import { nutritionTotalsFromLines, type PlanNutritionTotal } from '@/lib/diet-nutrition.mjs';
+import { nutritionTotalsFromLines, transferredFoodRemainders, type PlanNutritionTotal } from '@/lib/diet-nutrition.mjs';
 import { intakeDraftView, type IntakeDraftMeal } from '@/lib/intake-draft.mjs';
 import { buildChecklistAction, canReceiveChecklistFood, groupChecklistRows, nextChecklistMealId, type ChecklistAction, type ChecklistGroup } from '@/lib/checklist-actions.mjs';
 import { isPersonalFoodChecked } from '@/lib/personal-food-checklist.mjs';
 import { personalFoodChecklistView, previewChecklistAmount, extraReportedFoods, type ReportedExtra } from '@/lib/personal-food-view.mjs';
 import { previewFoodPlanSync } from '@/lib/sync-food-plan.mjs';
+import { previewChecklistConfirmation, type ChecklistConfirmationInput, type ChecklistAccountingContext } from '@/lib/checklist-confirmation.mjs';
 import { canonicalLocalDate } from '@/lib/calendar-date.mjs';
 import { foodLayoutFingerprint } from '@/lib/food-layout.mjs';
 import { groupMealRecipeRows } from '@/lib/meal-recipe-groups-view.mjs';
@@ -20,7 +21,8 @@ import './day-food-checklist.css';
 
 type Latest = { plan: DietPlan; items: FoodItem[]; revision: number };
 export type DayFoodChecklistProps = Latest & {
-  active?: boolean;
+  active?: boolean; hasLocalDraft?: boolean;
+  accountingContext?: ChecklistAccountingContext;
   busy: boolean; error?: string; mutate: (action: string, payload: Record<string, unknown>, message: string) => Promise<boolean>;
   refresh: () => Promise<unknown>; getLatest?: () => Latest | null; onOpenAdvanced?: () => void; onAddFood?: (mealId:string)=>void;
 };
@@ -115,7 +117,7 @@ function checklistSections(plan:DietPlan,meal:IntakeDraftMeal):ChecklistSection[
   });
 }
 
-export default function DayFoodChecklist({ plan, items, revision, busy, error = '', mutate, refresh, getLatest, onOpenAdvanced, onAddFood, active = true }: DayFoodChecklistProps) {
+export default function DayFoodChecklist({ plan, items, revision, busy, error = '', mutate, refresh, getLatest, onOpenAdvanced, onAddFood, active = true, hasLocalDraft = false, accountingContext }: DayFoodChecklistProps) {
   const latestRef = useRef<Latest>({ plan, items, revision }); latestRef.current = { plan, items, revision };
   const apiRef = useRef({ mutate, refresh, getLatest }); apiRef.current = { mutate, refresh, getLatest };
   const queueRef = useRef<QueueEntry[]>([]), runningRef = useRef(false), mountedRef = useRef(true);
@@ -123,6 +125,7 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
   const [localError, setLocalError] = useState(''), [notice, setNotice] = useState(''), [editor, setEditor] = useState<Editor | null>(null);
   const [dayTotalsOpen, setDayTotalsOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<ChecklistConfirmationInput | null>(null);
   const [openRecipes,setOpenRecipes]=useState<string[]>([]);
   const [openExtra, setOpenExtra] = useState('');
   const [recipeEditor,setRecipeEditor]=useState<{mealId:string;groupId:string}|null>(null);
@@ -133,11 +136,24 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
   const editHeading = useId(), totalsHeading = useId(), dialogRef = useRef<HTMLDivElement>(null), totalsRef = useRef<HTMLDivElement>(null);
   const readOnly = plan.status === 'cancelled', closed = plan.status === 'closed_with_actuals';
   const blocked = readOnly || paused || busy && !saving;
-  const allocationBlocked = blocked || !!plan.intakeDraft;
+  const draftPending = !!plan.intakeDraft || hasLocalDraft;
+  const allocationBlocked = blocked || draftPending;
+  const confirmationBlocked = allocationBlocked || closed || saving || busy || queued.length > 0;
   const view = useMemo(() => personalFoodChecklistView(plan, items, checkedForLine), [plan, items, queued]);
   const sectionsByMeal=useMemo(()=>new Map(view.meals.map(meal=>[meal.id,checklistSections(plan,meal)])),[view,plan]);
   const extrasByMeal = useMemo(() => extraReportedFoods(plan), [plan]);
   const sourceMeals=view.sourceMeals??view.meals;
+  const hasChecks = sourceMeals.some(meal => meal.rows.some(row => checkedForLine(meal.id, row.lineId)));
+  const closedLines = useMemo(() => {
+    const ids = new Set<string>();
+    for (const source of plan.meals.filter(meal => meal.state === 'completed')) {
+      const incoming = transferredFoodRemainders(plan.id,source);
+      for (const line of source.plannedItems) {
+        if (!incoming.some(row => row.id === line.id && row.quantity !== 0)) ids.add(key(source.id,line.id));
+      }
+    }
+    return ids;
+  }, [plan]);
   const pending = new Set(queued.flatMap(entry => actionKeys(entry.action)));
   const editMeal = editor ? sourceMeals.find(meal => meal.id === editor.mealId) : undefined;
   const editGroup = editor ? sectionsByMeal.get(editor.displayMealId)?.flatMap(section=>section.groups)
@@ -203,10 +219,19 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
     document.addEventListener('keydown', keyboard);
     return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keyboard); previous?.focus(); };
   }, [!!editor, dayTotalsOpen]);
-  useEffect(() => { setDayTotalsOpen(false); setSyncOpen(false); setEditor(null); setOpenRecipes([]); setRecipeEditor(null); setOpenExtra(''); }, [plan.id, plan.date]);
+  useEffect(() => { setDayTotalsOpen(false); setSyncOpen(false); setConfirmation(null); setEditor(null); setOpenRecipes([]); setRecipeEditor(null); setOpenExtra(''); }, [plan.id, plan.date]);
   useEffect(() => {
-    if (!active) { setDayTotalsOpen(false); setSyncOpen(false); setEditor(null); setRecipeEditor(null); cancelLongPress(); cancelDrag(); }
+    if (!active) { setDayTotalsOpen(false); setSyncOpen(false); setConfirmation(null); setEditor(null); setRecipeEditor(null); cancelLongPress(); cancelDrag(); }
   }, [active]);
+
+  function reviewIntake(input: ChecklistConfirmationInput) {
+    if (confirmationBlocked || runningRef.current || queueRef.current.length || input.scope === 'checked' && !hasChecks) return;
+    cancelLongPress(); cancelDrag(); setConfirmation(input);
+  }
+  function reviewCorrections() {
+    setEditor(null); setSyncOpen(false); setConfirmation(null);
+    onOpenAdvanced?.();
+  }
 
   function syncQueue() { if (mountedRef.current) setQueued([...queueRef.current]); }
   async function processQueue() {
@@ -403,15 +428,23 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
           : notice || uiText("Personal checks · inventory unchanged")}
       </span>
       <div className="food-checklist-actions">
-        {onOpenAdvanced && <button type="button" className="food-intake-trigger" disabled={paused || busy || saving} onClick={onOpenAdvanced}>
-          {plan.intakeDraft ? uiText("Review intake draft") : uiText("Record intake")}
-        </button>}
-        <button type="button" className="food-plan-sync-trigger" aria-haspopup="dialog" aria-expanded={syncOpen} disabled={paused || busy || saving || queued.length > 0} onClick={() => { cancelLongPress(); cancelDrag(); setSyncOpen(true); }}><ArrowRightLeft size={14}/>{plan.date === canonicalLocalDate() ? uiText("Sync today's plan") : uiText("Sync this day's plan")}</button>
+        {draftPending && onOpenAdvanced
+          ? <button type="button" className="food-intake-trigger" disabled={paused || busy || saving} onClick={reviewCorrections}>{uiText("Review intake draft")}</button>
+          : !closed && !readOnly && <button type="button" className="food-intake-trigger" aria-haspopup="dialog" disabled={confirmationBlocked || !hasChecks}
+            onClick={() => reviewIntake({ scope:'checked' })}>{uiText("Confirm checked foods")}</button>}
+        <button type="button" className="food-plan-sync-trigger" aria-haspopup="dialog" aria-expanded={syncOpen} disabled={hasLocalDraft || paused || busy || saving || queued.length > 0} onClick={() => { cancelLongPress(); cancelDrag(); setSyncOpen(true); }}><ArrowRightLeft size={14}/>{plan.date === canonicalLocalDate() ? uiText("Sync today's plan") : uiText("Sync this day's plan")}</button>
       </div>
     </div>
     <div className="food-progress-strip" aria-label={uiText("Personal checklist progress")}><span>{uiText("Checked plan: ")}<strong>{total(view.totals.checked, 'kcal')}</strong>{uiText(" kcal")}</span><span>{uiText("Unchecked plan: ")}<strong>{total(view.totals.unchecked, 'kcal')}</strong>{uiText(" kcal")}</span><button type="button" className="food-day-trigger" aria-haspopup="dialog" aria-expanded={dayTotalsOpen} onClick={() => setDayTotalsOpen(value => !value)}>{uiText("Daily ingredients")}<ChevronDown size={12}/></button></div>
     {syncOpen && <FoodPlanSyncDialog plan={plan} items={items} revision={revision} busy={busy || saving || queued.length > 0} mutate={mutate} onClose={() => setSyncOpen(false)} onReviewDraft={() => { setSyncOpen(false); onOpenAdvanced?.(); }}/>}
-    {!!plan.intakeDraft && <div className="food-checklist-warning" role="status"><span>{uiText("An unsubmitted intake draft is saved. Personal checks and meal layout stay editable; review it before reporting actual intake.")}</span>{!onOpenAdvanced && <span>{uiText("Review intake draft")}</span>}</div>}
+    {confirmation && <ChecklistIntakeDialog plan={plan} items={items} revision={revision} input={confirmation} accountingContext={accountingContext}
+      busy={confirmationBlocked} mutate={mutate} onClose={() => setConfirmation(null)}
+      onReviewDraft={onOpenAdvanced ? reviewCorrections : undefined}
+      onSuccess={() => { setNotice(uiText("Intake saved")); setConfirmation(null); }}/>}
+    {draftPending && <div className="food-checklist-warning" role="status"><span>{hasLocalDraft
+      ? uiText("Finish or discard your unsaved intake edits before confirming foods.")
+      : uiText("An unsubmitted intake draft is saved. Personal checks and meal layout stay editable; review it before reporting actual intake.")}</span>
+      {!onOpenAdvanced && <span>{uiText("Review intake draft")}</span>}</div>}
     {(error || localError) && <div className="food-checklist-warning" role="alert"><span>{error || localError}</span>{paused ? <><button type="button" onClick={() => void retry()}>{uiText("Retry same action")}</button><button type="button" onClick={() => void reloadLatest()}>{uiText("Load latest and cancel pending action")}</button></> : <button type="button" onClick={() => void refresh()}>{uiText("Refresh and review")}</button>}</div>}
     {plan.inventoryAccounting === 'pending_reconciliation' && <div className="food-checklist-warning" role="status">{uiText("Intake records are saved; some ingredient accounting needs review.")}<button type="button" onClick={onOpenAdvanced}>{uiText("View details")}</button></div>}
     <div className="food-meal-grid">{mealColumns.map((column, columnIndex) => <div className="food-meal-column" key={columnIndex} aria-label={columnIndex === 0 ? uiText("Breakfast and snack") : uiText("Lunch and dinner")}>{column.map(meal => {
@@ -419,6 +452,7 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
       const nutrition = view.mealTotals.find(value=>value.mealId===meal.id)!;
       const extras = extrasByMeal.get(meal.id) ?? [];
       const mealPending = groups.some(group=>group.lineIds.some(lineId=>pending.has(key(group.sourceMealId??meal.id,lineId))));
+      const recorded = groups.length > 0 && groups.every(group=>group.lineIds.every(id=>closedLines.has(key(group.sourceMealId??meal.id,id))));
       const done = groups.length > 0 && groups.every(group => checkedForGroup(meal.id, group));
       const partlyChecked = !done&&groups.some(group=>group.lineIds.some(lineId=>checkedForLine(group.sourceMealId??meal.id,lineId)));
       const target = drag?.moved && drag.targetMealId === meal.id;
@@ -448,6 +482,10 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
           <ul>{extras.map(extra => renderExtra(meal, extra))}</ul>
         </div>}
         {onAddFood&&<button type="button" className="food-meal-add" disabled={allocationBlocked||closed||saving||queued.length>0} aria-label={uiText("Add inventory food to ")+mealName(meal)} onClick={()=>onAddFood(meal.id)}><Plus size={13}/>{uiText("Add from inventory")}</button>}
+        {recorded && <p className="food-meal-recorded">{uiText("Meal recorded")}</p>}
+        {!recorded && !readOnly && !closed && source.state !== 'cancelled' && !!groups.length && <button type="button" className="food-meal-confirm" aria-haspopup="dialog"
+          aria-label={uiText("Confirm entire meal") + " · " + mealName(meal)} disabled={confirmationBlocked}
+          onClick={() => reviewIntake({ scope:'meal', mealId:meal.id })}>{uiText("Confirm entire meal")}</button>}
         {target && <div className="food-drop-label">{uiText("Release to move to ")}{mealName(meal)}</div>}
       </section>;
     })}</div>)}</div>
@@ -535,31 +573,16 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
         ? uiText("No unconsumed portion to edit. Review intake to correct a report.")
         : uiText(editGroup.issue) || uiText("Review this planned amount first.")}</p>}
       <details className="food-edit-details"><summary>{uiText("Full name and more actions")}</summary><p>{editGroup.name}</p>
-        {onOpenAdvanced && <button type="button" onClick={onOpenAdvanced}>{uiText("Advanced: intake records and corrections")}</button>}
+        {onOpenAdvanced && <button type="button" onClick={reviewCorrections}>{uiText("Partial intake and corrections")}</button>}
       </details>
     </div></div>}
   </section>;
 }
 
 
-type SyncDialogProps = { plan:DietPlan; items:readonly FoodItem[]; revision:number; busy:boolean;
-  mutate:(action:string,payload:Record<string,unknown>,message:string)=>Promise<boolean>;
-  onClose:()=>void; onReviewDraft:()=>void };
-
-/** A user-requested preview; nothing is written until Apply sync is pressed. */
-export function FoodPlanSyncDialog({plan,items,revision,busy,mutate,onClose,onReviewDraft}:SyncDialogProps) {
-  const readPreview = () => { try { return { value:previewFoodPlanSync(plan,items), error:'' }; } catch (cause) { return { value:null, error:cause instanceof Error ? uiText(cause.message) : uiText("Unable to preview plan sync. Refresh and review the records.") }; } };
-  const [initial] = useState(readPreview), [openingRevision] = useState(revision);
-  const current = readPreview(), preview = initial.value;
-  const [writing,setWriting] = useState(false), [unknown,setUnknown] = useState(false), [localError,setLocalError] = useState('');
-  const request = useRef<Record<string,unknown>|null>(null), lock = useRef(false), box = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose), lockedRef = useRef(false); closeRef.current = onClose; lockedRef.current = busy || writing;
-  const heading = useId(), description = useId();
-  const stale = openingRevision !== revision || current.value?.fingerprint !== preview?.fingerprint;
-  const changed = preview?.meals.filter(meal => meal.changed) ?? [], unchanged = preview?.meals.filter(meal => !meal.changed) ?? [];
-  const pendingDraft = preview?.hasIntakeDraft ?? !!plan.intakeDraft;
-  const hasUnresolvedMeals = preview?.issues.some(issue => issue.severity === 'skip' || issue.severity === 'error') ?? false;
-  const canApply = !!preview?.canApply && !preview.noChange && !busy && !writing && !stale && !unknown;
+function useChecklistDialog(onClose: () => void, locked: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose), lockedRef = useRef(false); closeRef.current = onClose; lockedRef.current = locked;
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const previous = document.activeElement as HTMLElement|null, overflow = document.body.style.overflow;
@@ -575,6 +598,108 @@ export function FoodPlanSyncDialog({plan,items,revision,busy,mutate,onClose,onRe
     document.addEventListener('keydown',keyboard);
     return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown',keyboard); previous?.focus(); };
   },[]);
+  return box;
+}
+
+type ConfirmationProps = Latest & Pick<DayFoodChecklistProps, 'mutate' | 'busy' | 'accountingContext'> & {
+  input: ChecklistConfirmationInput;
+  onClose: () => void;
+  onReviewDraft?: () => void;
+  onSuccess: () => void;
+};
+export function ChecklistIntakeDialog({ plan, items, revision, input, busy, mutate, onClose, onSuccess, onReviewDraft, accountingContext }: ConfirmationProps) {
+  const [writing, setWriting] = useState(false), [failed, setFailed] = useState('');
+  const lock = useRef(false), request = useRef<Record<string, unknown> | null>(null);
+  const box = useChecklistDialog(onClose, writing);
+  const heading = useId(), description = useId();
+  const current = useMemo(() => {
+    try { return { preview: previewChecklistConfirmation(plan,items,input,accountingContext), error:'' }; }
+    catch (error) { return { preview:null, error: error instanceof Error ? uiText(error.message) : uiText("Unable to preview intake. Refresh and try again.") }; }
+  }, [plan, items, input, accountingContext]);
+  const [opening] = useState(() => ({ ...current, revision }));
+  const preview = opening.preview;
+  const stale = revision !== opening.revision || current.preview?.fingerprint !== preview?.fingerprint;
+  const canSave = preview?.canApply && !busy && !writing && !stale && !plan.intakeDraft;
+  const label = (id:string) => mealName(plan.meals.find(meal => meal.id === id));
+  const quantityText = (value:number|null, unit:string) => value === null ? uiText("Needs review") : n(value,6) + ' ' + unitLabel(unit,value);
+  async function confirm() {
+    if (!canSave || !preview || lock.current) return;
+    lock.current = true; setWriting(true); setFailed('');
+    // Retry a lost response using the exact request that was reviewed.
+    request.current ??= { planId:plan.id, ...input, expectedFingerprint:preview.fingerprint, expectedRevision:opening.revision,
+      confirmed:true, operationId:crypto.randomUUID() };
+    try {
+      const ok = await mutate('confirm_checklist_intake', request.current, uiText("Intake saved"));
+      if (!ok) throw new Error(uiText("Intake not confirmed. Close and refresh, or retry the same action."));
+      onSuccess();
+    } catch (error) {
+      setFailed(error instanceof Error ? uiText(error.message) : uiText("Intake not confirmed. Close and refresh, or retry the same action."));
+    } finally { lock.current = false; setWriting(false); }
+  }
+  return <div className="food-sync-overlay" onPointerDown={event => { if (event.target === event.currentTarget && !writing) onClose(); }}>
+    <div className="food-sync-dialog food-intake-preview" ref={box} role="dialog" aria-modal="true" aria-labelledby={heading} aria-describedby={description} tabIndex={-1}>
+      <header><div><span>{plan.date}</span><h2 id={heading}>{input.scope === 'checked' ? uiText("Confirm checked foods") : uiText("Confirm entire meal") + " · " + label(input.mealId)}</h2></div>
+        <button type="button" disabled={writing} aria-label={uiText("Cancel")} onClick={onClose}><X size={20}/></button>
+      </header>
+      <p id={description}>{input.scope === 'checked' ? uiText("Only checked amounts still unreported will be added. Meals stay open.")
+        : uiText("Includes unchecked foods in this meal. Already recorded amounts are kept.")}</p>
+      {opening.error && <p className="food-checklist-warning" role="alert">{opening.error}</p>}
+      {stale && <p className="food-checklist-warning" role="alert">{uiText("The plan or stock changed. Close and reopen this preview.")}</p>}
+      {preview && <>
+        {!!preview.rows.length && <section>
+          <h3>{uiText("New intake")}</h3>
+          <ul>{preview.rows.map(row => <li key={key(row.sourceMealId,row.lineId)}>
+            <span>{row.name}<small>{label(row.displayMealId)}
+              {row.displayMealId !== row.sourceMealId && ' · ' + uiText("Recorded under ") + label(row.sourceMealId)}
+              {row.reported > 0 && ' · ' + uiText("Already recorded ") + quantityText(row.reported,row.unit)}</small></span>
+            <strong>+{quantityText(row.additional,row.unit)}</strong>
+          </li>)}</ul>
+        </section>}
+        {!!(preview.retainedCount || preview.skippedCount || preview.extraCount) && <p className="food-intake-retained">
+          {[preview.retainedCount && uiText("Already covered ") + preview.retainedCount,
+            preview.skippedCount && uiText("Skipped or corrected ") + preview.skippedCount,
+            preview.extraCount && uiText("Extra records kept ") + preview.extraCount].filter(Boolean).join(" · ")}
+        </p>}
+        {!!preview.completedMealIds.length && <p>{uiText("Meals to complete ") + preview.completedMealIds.map(label).join(' / ')}</p>}
+        {preview.debits.length ? <section>
+          <h3>{uiText("Stock to deduct")}</h3>
+          <ul>{preview.debits.map(debit => <li key={debit.itemId}>
+            <span>{debit.name}</span>
+            <strong>{debit.quantity === null ? uiText("Quantity unknown") : "−" + quantityText(debit.quantity,debit.unit)}</strong>
+          </li>)}</ul>
+        </section> : <p>{uiText("No stock deduction")}</p>}
+        {preview.warnings.map((message,index) => <p className="food-checklist-warning" key={index}>{uiText(message)}</p>)}
+        {preview.issues.map((message,index) => <p className="food-checklist-warning" role="alert" key={index}>{uiText(message)}</p>)}
+        {!preview.canApply && !preview.issues.length && <p role="status">{uiText("Nothing new to record")}</p>}
+      </>}
+      {failed && <p className="food-checklist-warning" role="alert">{failed}</p>}
+      {onReviewDraft && <button type="button" className="text-button" disabled={writing} onClick={onReviewDraft}>{uiText("Partial intake and corrections")}</button>}
+      <footer><div><button type="button" className="button secondary" disabled={writing} onClick={onClose}>{uiText("Cancel")}</button>
+        <button type="button" className="button primary" disabled={!canSave} onClick={() => void confirm()}>
+          {writing && <Loader2 size={14} className="spin"/>}{failed ? uiText("Retry same action") : uiText("Save intake")}
+        </button></div>
+      </footer>
+    </div>
+  </div>;
+}
+
+type SyncDialogProps = { plan:DietPlan; items:readonly FoodItem[]; revision:number; busy:boolean;
+  mutate:(action:string,payload:Record<string,unknown>,message:string)=>Promise<boolean>;
+  onClose:()=>void; onReviewDraft:()=>void };
+
+/** A user-requested preview; nothing is written until Apply sync is pressed. */
+export function FoodPlanSyncDialog({plan,items,revision,busy,mutate,onClose,onReviewDraft}:SyncDialogProps) {
+  const readPreview = () => { try { return { value:previewFoodPlanSync(plan,items), error:'' }; } catch (cause) { return { value:null, error:cause instanceof Error ? uiText(cause.message) : uiText("Unable to preview plan sync. Refresh and review the records.") }; } };
+  const [initial] = useState(readPreview), [openingRevision] = useState(revision);
+  const current = readPreview(), preview = initial.value;
+  const [writing,setWriting] = useState(false), [unknown,setUnknown] = useState(false), [localError,setLocalError] = useState('');
+  const request = useRef<Record<string,unknown>|null>(null), lock = useRef(false), box = useChecklistDialog(onClose, busy || writing);
+  const heading = useId(), description = useId();
+  const stale = openingRevision !== revision || current.value?.fingerprint !== preview?.fingerprint;
+  const changed = preview?.meals.filter(meal => meal.changed) ?? [], unchanged = preview?.meals.filter(meal => !meal.changed) ?? [];
+  const pendingDraft = preview?.hasIntakeDraft ?? !!plan.intakeDraft;
+  const hasUnresolvedMeals = preview?.issues.some(issue => issue.severity === 'skip' || issue.severity === 'error') ?? false;
+  const canApply = !!preview?.canApply && !preview.noChange && !busy && !writing && !stale && !unknown;
   async function apply(retry=false) {
     if (lock.current || busy || !retry && !canApply || retry && !request.current || !preview) return;
     if (!request.current) request.current = { planId:plan.id,expectedRevision:openingRevision,expectedFingerprint:preview.fingerprint,operationId:crypto.randomUUID() };

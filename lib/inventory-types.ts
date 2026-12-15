@@ -16,6 +16,7 @@ export type FoodFreshness = {
   userConsumeByDate: string | null; sourceText: string;
 };
 export type FoodItem = {
+  manualPackageCount?: true;
   id: string; name: string; category: Category; categoryPinned?: boolean; brand: string; aliases?: string[];
   quantity: number | null; unit: Unit; status: 'available' | 'depleted' | 'archived' | 'pending';
   priority: boolean; location: '冷冻' | '冷藏' | '常温' | '';

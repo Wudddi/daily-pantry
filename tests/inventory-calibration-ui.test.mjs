@@ -68,11 +68,40 @@ function find(node,predicate){if(!node||typeof node!=='object')return null;if(!A
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?text(node.props?.children):'';
 test('recent activity lists new reviews first without changing the original journal order',()=>{
  const item=food({quantity:640}),events=[{id:'past',at:AT,action:'upsert',detail:'Original purchase'},
+   {id:'intake',at:LATER,action:'confirm_checklist_intake',detail:'Internal checklist report'},
    {id:'now',at:LATER,action:'acknowledge_food_history',itemId:item.id,detail:'Server audit text'}];
  const markup=renderToStaticMarkup(React.createElement(Interactive.EventList,{events,items:[item],loading:false}));
  assert.match(markup,/Review saved. Stock and intake are unchanged/);
  assert.ok(markup.indexOf('Kensington')>=0&&markup.indexOf('Kensington')<markup.indexOf('Original purchase'));
- assert.deepEqual(events.map(event=>event.id),['past','now']);
+ assert.match(markup,/Intake confirmed from the checklist/);
+ assert.doesNotMatch(markup,/Internal checklist report/);
+ assert.deepEqual(events.map(event=>event.id),['past','intake','now']);
+});
+test('balance reviews, physical checks and saved history open independently even for the same product',()=>{
+ const state=fixture(),host=hooks.host(),edits=[];
+ Object.assign(state.items[1],{status:'pending',location:'冷冻',notes:'Inspect packaging',manualPackageCount:true});
+ const item=state.items[1],entry={at:AT,operationId:'earlier',itemBefore:item,itemAfter:item,reviewOnly:true,sourceText:'Count still valid',planCreditBeforeAfter:[{date:'2026-10-10'}]};
+ state.inventoryReconciliationHistory=[entry,{...entry,at:LATER,operationId:'latest',reviewOnly:undefined,itemBefore:{...item,quantity:600},sourceText:'Weighed again'}];
+ const initial=structuredClone(state);
+ const render=()=>{hooks.begin(host);return Interactive.FoodReviewCenter({state,saving:false,blocked:false,error:'',onEdit:food=>edits.push(food.id)});};
+ const tree=render(),panel=name=>find(tree,node=>node.type==='details'&&node.props.className?.includes(name));
+ const stock=panel('balance-checks'),physical=panel('physical-checks'),history=panel('review-history');
+ assert.ok(stock&&physical&&history);
+ assert.equal(find(stock,node=>node===physical||node===history),null);
+ assert.equal(find(physical,node=>node===history||node===stock),null);
+ assert.match(text(stock),/Stock discrepancies1/);
+ assert.match(text(physical),/Item status to confirm1/);
+ assert.match(text(physical),/Storage location alone cannot confirm/);
+ assert.match(text(physical),/Inspect packaging/);
+ assert.doesNotMatch(text(tree),/Needs attention|safe to eat/);
+ assert.match(text(history),/Weighed again.*Balance reconciled600 g → 500 g.*Count still valid.*Balance kept/);
+ find(physical,node=>node.type==='button'&&text(node)==='Check status').props.onClick();
+ assert.deepEqual(edits,['broccoli']);
+ assert.deepEqual(state,initial);
+ state.plans=[];item.status='available';
+ const historyOnly=render();
+ assert.match(text(historyOnly),/Stock review history/);
+ assert.doesNotMatch(text(historyOnly),/Stock discrepancies|Item status to confirm/);
 });
 test('review displays earlier credits and requires fresh evidence before closing',async()=>{
  const state=fixture(),host=hooks.host(),requests=[];
@@ -80,7 +109,7 @@ test('review displays earlier credits and requires fresh evidence before closing
  const render=()=>{hooks.begin(host);return Interactive.FoodReviewCenter({state,saving:false,blocked:false,error:'',onReview:async(...args)=>{requests.push(args);return true;}});};
  const button=(tree,name)=>find(tree,node=>node.type==='button'&&text(node)===name);
  let tree=render();
- assert.match(text(tree),/Needs attention/);
+ assert.match(text(tree),/Stock discrepancies/);
  button(tree,'Review records').props.onClick();
  tree=render();
  assert.match(text(tree),/Reported intakeEarlier credit/);
@@ -100,6 +129,32 @@ test('review displays earlier credits and requires fresh evidence before closing
  assert.deepEqual(requests[0][1].planIds,['calibration-day']);
  assert.equal(requests[0][1].itemId,'kensington');assert.equal(requests[0][1].sourceText,'Verified');
  assert.equal('quantity' in requests[0][1],false);
+ assert.equal('keepPackageCount' in requests[0][1],false);
+});
+test('keeping package counts needs an explicit choice, fresh evidence and a current revision',async()=>{
+ const state=fixture(),host=hooks.host(),calls=[];
+ const target=state.items[0],plan=state.plans[0];
+ Object.assign(target,{unit:'袋',quantity:1.5,status:'available'});
+ Object.assign(plan,{accountingIssues:[{code:'UNIT_CONFLICT',itemId:target.id,message:'Units differ'}],items:[],accountedDebits:[]});
+ const render=()=>{hooks.begin(host);return Interactive.FoodReviewCenter({state,saving:false,blocked:false,error:'',onReview:async(revision,payload)=>{calls.push({revision,payload});return true;}});};
+ const click=label=>find(render(),node=>node.type==='button'&&text(node)===label).props.onClick();
+ const checkbox=()=>find(render(),node=>node.type==='input'&&node.props.type==='checkbox');
+ const note=value=>find(render(),node=>node.type==='textarea').props.onChange({target:{value}});
+ const submit=()=>find(render(),node=>node.type==='form').props.onSubmit({preventDefault(){}});
+ click('Review records');
+ assert.equal(checkbox()?.props.checked,false);
+ assert.match(text(render()),/Keep this package count/);
+ note('Package count verified.');await submit();assert.equal(calls.length,0);
+ checkbox().props.onChange({target:{checked:true}});note('   ');await submit();assert.equal(calls.length,0);
+ note('Checked again.');state.revision++;await submit();assert.equal(calls.length,0);
+ click('Keep pending');click('Review records');
+ assert.equal(checkbox().props.checked,false);
+ checkbox().props.onChange({target:{checked:true}});note('Weighed use, keeping package count.');await submit();
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0],{revision:state.revision,payload:{itemId:target.id,planIds:[plan.id],unit:'袋',bookQuantity:1.5,
+   sourceText:'Weighed use, keeping package count.',confirmed:true,keepPackageCount:true}});
+ const markup=renderToStaticMarkup(React.createElement(FoodRow,{item:{...target,manualPackageCount:true},disabled:false}));
+ assert.match(markup,/Manual package count/);
 });
 test('inventory defaults to available, search reaches archive and clearing restores the selected filter',()=>{
  const host=hooks.host(),state=fixture();

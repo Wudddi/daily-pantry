@@ -26,7 +26,7 @@ export type DietPlanDraft = Omit<DietPlanInput, 'meals' | 'supplementDoses'> & {
 export type ActualEntryInput = { id: string; itemId: string | null; name?: string; quantity: number | null; unit?: string; sourceText: string };
 export type ActualNutritionCorrection = { entryId: string; nutrition?: FoodNutrition; gramsPerUnit?: number | null; fromPlannedLineId?: string; sourceText: string };
 export type ActualNutritionCorrectionHistory = { at: string; sourceText: string; previous: NutritionSnapshot };
-export type ActualEntry = ActualEntryInput & { intakeLineId?: string; nutritionCorrectionHistory?: ActualNutritionCorrectionHistory[]; name: string; unit: string; reportedAt: string; quantitySource: 'reported' | 'confirmed_plan_portion' | 'unknown'; nutritionSnapshot: NutritionSnapshot; correctionHistory: Omit<ActualEntry, 'correctionHistory'>[] };
+export type ActualEntry = ActualEntryInput & { inventoryEffect?: 'manual_package_count'; intakeLineId?: string; nutritionCorrectionHistory?: ActualNutritionCorrectionHistory[]; name: string; unit: string; reportedAt: string; quantitySource: 'reported' | 'confirmed_plan_portion' | 'unknown'; nutritionSnapshot: NutritionSnapshot; correctionHistory: Omit<ActualEntry, 'correctionHistory'>[] };
 export type PlannedFood = Omit<PlannedFoodInput, 'unit' | 'sourceText'> & { unit: Unit; sourceText: string; nutritionSnapshot: NutritionSnapshot; /** Server-owned links; never accepted from plan input. */ syncActualEntryIds?: string[] };
 export type AccountingLine = { itemId: string; name: string; quantity: number; unit: string; unknownBalance: boolean; baselineToken: string; shortfallQuantity?: number };
 export type AccountingWarning = { code: 'STOCK_SHORTFALL_RECORDED'; itemId: string; quantity: number; unit: string; message: string };
@@ -54,6 +54,7 @@ export type DietAction =
   | ({ action: 'set_food_personal_check' } & PersonalFoodCheckInput)
   | { action: 'settle_daily_menu' | 'settle_current_daily_menu'; planId: string; effectiveDate: string; policyStartDate: string; confirmed: true }
   | { action: 'apply_checklist_intake'; planId: string; draft: IntakeDraftInput; expectedDraftVersion: null }
+  | ({ action: 'confirm_checklist_intake'; planId: string; confirmed: true; expectedFingerprint: string } & import('./checklist-confirmation.mjs').ChecklistConfirmationInput)
   | { action: 'save_intake_draft'; planId: string; draft: IntakeDraftInput; expectedDraftVersion: string | null }
   | { action: 'submit_intake_draft'; planId: string; draftId: string; baseFingerprint: string; expectedDraftVersion: string }
   | { action: 'discard_intake_draft'; planId: string; draftId?: string; expectedDraftVersion: string | null }

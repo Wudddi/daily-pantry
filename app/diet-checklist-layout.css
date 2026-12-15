@@ -61,4 +61,8 @@
 .diet-policy-settings summary{cursor:pointer;padding:10px 2px}
 .diet-policy-settings p{max-width:68ch;margin:0 0 4px}
 .diet-policy-settings .text-button{min-height:42px}
+.diet-inline-corrections{margin-top:12px;border:1px solid #dfe8d7;border-radius:12px;background:#fffefa;scroll-margin-top:84px}
+.diet-inline-corrections>summary{padding:14px 16px;font-weight:600;font-size:13px;color:#44683e;cursor:pointer}
+.diet-inline-corrections[open]>summary{border-bottom:1px solid #e5eddd}
+.diet-inline-corrections>.intake-editor{padding:0 clamp(8px,2vw,18px) 14px}
 .diet-prompt textarea{box-sizing:border-box;width:100%;font:inherit;font-size:16px;line-height:1.55;color:#385333;padding:10px;border:1px solid #d6e2ca;border-radius:8px;background:#fffdf9;resize:vertical}

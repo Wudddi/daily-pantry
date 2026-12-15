@@ -36,7 +36,7 @@ export type FoodPlanEditMeal = {
   actualRecipeGroups?: import('./actual-recipe-groups.mjs').ActualRecipeGroup[];
   actualRecipeGroupHistoryCount: number;
   canRemove: boolean; actualFactsImmutable: true; protectionReasons: string[];
-  actualEntries: { id: string; itemId: string | null; name: string; quantity: number | null; unit: string;
+  actualEntries: { id: string; itemId: string | null; name: string; quantity: number | null; unit: string; inventoryEffect?: 'manual_package_count';
     nutrition: EditNutrition; gramsPerUnit: number | null; sourceTextAvailable: boolean; nutritionCorrectionCount: number }[];
   actualEntryIds: string[]; actualEntryCount: number; reportCount: number; actualTime: string | null;
   actualTimeTextPresent: boolean; completionReportedAt: string | null; plannedTime: string | null; plannedTimeTextPresent: boolean;
@@ -67,7 +67,7 @@ export type FoodPlanEditContext = FoodPreferencesContext & {
     selectionInstructions: string;
     excludedSupplementItemIds: string[]; excludedSupplementItemCount: number;
     items: ({ id: string; name: string; aliases?: string[]; brand: string; category: string; storedCategory?: string; bakingIngredientKind?: string; origin: 'target' | 'explicit' | 'query';
-      quantity: number | null; unit: string; status: string; priority: boolean; canUse: boolean; gramsPerUnit: number | null;
+      quantity: number | null; unit: string; status: string; priority: boolean; canUse: boolean; gramsPerUnit: number | null; manualPackageCount?: true;
       nutrition: EditNutrition; confirmedAt: string | null; updatedAt: string | null;
       location: string; freshness?: FoodFreshness;
       accountingContext?: ItemAccountingContext; bookQuantity?: number | null;

@@ -20,7 +20,7 @@ import "./stock-review.css";
 import "./inventory-organization.css";
 
 type Unit = "g" | "ml" | "袋" | "个" | "片" | "份" | "包" | "罐" | "条" | "粒" | "滴";
-type FoodItem = { id:string; name:string; aliases?:string[]; category:Category; categoryPinned?:boolean; planningIntent?:PlanningIntent|null; brand:string; quantity:number|null; unit:Unit; status:"available"|"depleted"|"archived"|"pending"; priority:boolean; location:"冷冻"|"冷藏"|"常温"|""; nutrition:{basisAmount:number; basisUnit:Unit; kcal:number|null; protein:number|null; carbs:number|null; fat:number|null; source:"label"|"recipe"|"estimate"|"unknown"; sourceNote:string; sourceText:string; nutrientSources?:Partial<Record<"kcal"|"protein"|"carbs"|"fat","label"|"recipe"|"estimate"|"unknown">>}; gramsPerUnit:number|null; ingredients:string; supplementFacts:string; notes:string; confirmedAt:string; updatedAt:string };
+type FoodItem = { id:string; name:string; aliases?:string[]; category:Category; categoryPinned?:boolean; manualPackageCount?:true; planningIntent?:PlanningIntent|null; brand:string; quantity:number|null; unit:Unit; status:"available"|"depleted"|"archived"|"pending"; priority:boolean; location:"冷冻"|"冷藏"|"常温"|""; nutrition:{basisAmount:number; basisUnit:Unit; kcal:number|null; protein:number|null; carbs:number|null; fat:number|null; source:"label"|"recipe"|"estimate"|"unknown"; sourceNote:string; sourceText:string; nutrientSources?:Partial<Record<"kcal"|"protein"|"carbs"|"fat","label"|"recipe"|"estimate"|"unknown">>}; gramsPerUnit:number|null; ingredients:string; supplementFacts:string; notes:string; confirmedAt:string; updatedAt:string };
 type InventoryEvent = {id:string; at:string; kind?:string; action?:string; itemName?:string; itemId?:string; detail:string};
 type Plan = {id:string;title:string;date:string;format?:"meals_v1";supplementOnly?:boolean;status:"draft"|"reserved"|"closed_with_actuals"|"cancelled";items:{itemId:string;name:string;quantity:number;unit:string;unknownQuantity?:boolean}[];meals?:{plannedItems:{name?:string;itemId:string|null;quantity:number;unit:Unit;nutritionSnapshot?:{name:string;unit?:string;gramsPerUnit?:number|null;nutrition?:{basisUnit?:string}}|null}[]}[];createdAt:string;updatedAt:string;notes?:string};
 type InventoryState = {inventoryReconciliationHistory?:import('@/lib/food-balance-reconciliation.mjs').InventoryReconciliationHistoryEntry[];planningMemory?:import('@/lib/inventory-types').PlanningMemory; schemaVersion:1; revision:number; updatedAt:string; items:FoodItem[]; events:InventoryEvent[]; preferences:string[]; preferenceHistory?:PreferenceHistoryEntry[]; plans?:Plan[];dietHistory?:DietHistoryRecord[]};
@@ -238,17 +238,17 @@ function FoodRow({item,disabled,onEdit,onConsume,onPriority,onDeplete,onRestock,
      <summary>{labelRows.length===1&&item.notes?uiText("Notes"):uiText("Label and notes")}</summary>
      <dl>{labelRows.map(([title,content])=><div key={title}><dt>{title}</dt><dd>{content}</dd></div>)}</dl>
    </details>}</div></div>
-  <div className="quantity-cell"><strong>{item.quantity===null?uiText("Balance unknown"):<>{num(stockDisplay.quantity)}<small>{unitLabel(stockDisplay.unit,stockDisplay.quantity ?? 1)}</small></>}</strong>{recordedWeight?<span title={`${uiText("Recorded weight per ")}${unitLabel(item.unit, item.quantity ?? 1)}${uiText(", not a new measurement.")}`}>{uiText("Per ")}{unitLabel(item.unit)}{recordedWeight}</span>:weightPending?<span>{uiText("Weight per ")}{unitLabel(item.unit)}{uiText(" unmeasured")}</span>:null}<span>{item.status==="archived"?uiText("Archived; label retained"):item.status==="depleted"?uiText("Depleted; label retained"):item.status==="pending"?uiText("Pending portioning / review"):`${uiText("Confirmed ")}${time(item.confirmedAt).split(" ")[0]}`}</span></div>
+  <div className="quantity-cell"><strong>{item.quantity===null?uiText("Balance unknown"):<>{num(stockDisplay.quantity)}<small>{unitLabel(stockDisplay.unit,stockDisplay.quantity ?? 1)}</small></>}</strong>{item.manualPackageCount===true&&<span className="manual-package-count">{uiText("Manual package count")}</span>}{recordedWeight?<span title={`${uiText("Recorded weight per ")}${unitLabel(item.unit, item.quantity ?? 1)}${uiText(", not a new measurement.")}`}>{uiText("Per ")}{unitLabel(item.unit)}{recordedWeight}</span>:weightPending?<span>{uiText("Weight per ")}{unitLabel(item.unit)}{uiText(" unmeasured")}</span>:null}<span>{item.status==="archived"?uiText("Archived; label retained"):item.status==="depleted"?uiText("Depleted; label retained"):item.status==="pending"?uiText("Pending portioning / review"):`${uiText("Confirmed ")}${time(item.confirmedAt).split(" ")[0]}`}</span></div>
   {item.category==="supplement"?<div className="nutrition-cell supplement-cell"><div className="supplement-heading"><Pill size={14}/><strong>{item.brand||uiText("Brand not provided")}</strong></div><span className="supplement-basis">{uiText("Recorded basis: per ")}{n.basisAmount} {unitLabel(n.basisUnit,n.basisAmount)}</span><p className="supplement-preview">{item.supplementFacts||item.ingredients||uiText("Package format, ingredients and dose not provided")}</p>{n.kcal!==null&&<span className="supplement-energy">{uiText("Recorded energy: ")}{num(n.kcal)} kcal / {n.basisAmount} {unitLabel(n.basisUnit,n.basisAmount)}<span className={`source-label ${(n.nutrientSources?.kcal??n.source)==="estimate"?"estimated":""}`}>{sourceLabels[n.nutrientSources?.kcal??n.source]}</span></span>}<details className="supplement-details"><summary>{uiText("View full format and ingredients")}<ChevronDown size={14}/></summary><dl><dt>{uiText("Brand / range")}</dt><dd>{item.brand||uiText("Not yet provided")}</dd><dt>{uiText("Format, ingredients and dose")}</dt><dd>{item.supplementFacts||uiText("Not yet provided")}</dd><dt>{uiText("Ingredients / excipients / allergens")}</dt><dd>{item.ingredients||uiText("Not yet provided")}</dd>{n.sourceText&&<><dt>{uiText("Original label and data sources")}</dt><dd>{n.sourceText}</dd></>}{n.sourceNote&&<><dt>{uiText("Source notes")}</dt><dd>{n.sourceNote}</dd></>}</dl></details></div>:<div className="nutrition-cell"><span className="nutrition-basis">{uiText("Per ")}{n.basisAmount} {unitLabel(n.basisUnit,n.basisAmount)}{nutritionWeight&&` (${nutritionWeight})`}<span className={`source-label ${n.source==="estimate"?"estimated":""}`}>{sourceLabels[n.source]}</span></span><div className="macro-values"><strong>{num(n.kcal)}<small>kcal</small></strong><span><b>P</b>{num(n.protein)}<small>g</small></span><span><b>C</b>{num(n.carbs)}<small>g</small></span><span><b>F</b>{num(n.fat)}<small>g</small></span></div>{missingNutrition(item)&&<span className="incomplete-note">{uiText("Some nutrition needs estimation; other foods remain available for planning")}</span>}{discreteUnit&&n.basisUnit==="g"&&item.gramsPerUnit===null&&<span className="portion-pending-note">{uiText("Weight per ")}{unitLabel(item.unit)}{uiText(" unrecorded; estimate a portion or weigh before planning")}</span>}</div>}
   <div className="food-actions">
    {onRestock?<button className="restock-button" title={uiText("Restock / update balance")} onClick={onRestock} disabled={disabled}>{uiText("Restock")}</button>:
     unavailable&&<button className="restock-button" onClick={onEdit} disabled={disabled}>{uiText("View record")}</button>}
-   {onCalibrate&&item.category!=="supplement"&&<button className="inventory-shortcut" title={uiText("Reconcile balance")} aria-label={uiText("Reconcile balance")} onClick={onCalibrate} disabled={disabled}>{uiText("Balance")}</button>}
+   {onCalibrate&&item.category!=="supplement"&&<button className="inventory-shortcut" title={uiText("Reconcile balance")} aria-label={uiText("Reconcile balance")} onClick={item.manualPackageCount?onEdit:onCalibrate} disabled={disabled}>{uiText("Balance")}</button>}
    {onIntent&&item.category!=="supplement"&&!unavailable&&<button className="inventory-shortcut" title={uiText("How should Chat plan this food?")} onClick={onIntent} disabled={disabled}>{uiText("Planning")}</button>}
    <details className="action-menu">
     <summary aria-label={item.name+uiText(" more actions")}><ChevronDown size={16}/></summary>
     <div className="action-dropdown">
-     {!unavailable&&<button title={uiText("Extra consumption outside the menu")} onClick={onConsume} disabled={disabled||item.status!=="available"}><Minus size={14}/>{uiText("Use extra")}</button>}
+     {!unavailable&&!item.manualPackageCount&&<button title={uiText("Extra consumption outside the menu")} onClick={onConsume} disabled={disabled||item.status!=="available"}><Minus size={14}/>{uiText("Use extra")}</button>}
      <button onClick={onEdit}><Pencil size={14}/>{uiText("Edit record")}</button>
      {!intent&&<button onClick={onPriority} disabled={disabled||unavailable}><Star size={14}/>{item.priority?uiText("Clear priority"):uiText("Mark to use first")}</button>}
      {!unavailable&&<button onClick={onDeplete} disabled={disabled}><CheckCircle2 size={14}/>{uiText("Set available balance to 0")}</button>}
@@ -261,6 +261,7 @@ function eventTitle(event:InventoryEvent,items:FoodItem[]){
  return event.itemName||(event.action==="acknowledge_food_history"&&items.find(item=>item.id===event.itemId)?.name)||(event.action==="preferences"?uiText("Meal preferences"):uiText("Inventory update"));
 }
 function eventDescription(event:InventoryEvent){
+ if(event.action==="confirm_checklist_intake")return uiText("Intake confirmed from the checklist");
  if(event.action==="acknowledge_food_history")return uiText("Review saved. Stock and intake are unchanged.");
  return event.action==="review_plan_feedback"||event.action==="set_meal_choice"?uiText(event.detail):event.detail;
 }
@@ -285,46 +286,118 @@ function reviewReason(review:FoodReview){
  if(codes.includes("INSUFFICIENT_STOCK"))return uiText("Recorded use exceeded the earlier stock.");
  return uiText("Earlier intake and posted usage differ.");
 }
+function pendingItemHelp(item:FoodItem) {
+ if (item.quantity===null) return uiText("Amount unconfirmed. Check what remains and update its status.");
+ if (item.category==="prepared") return uiText("Confirm the portions and current condition before making this batch available.");
+ return uiText("Check the item and set its status to available only when confirmed.");
+}
+
 function FoodReviewCenter({state,saving,blocked,error,onReview,onCalibrate,onEdit}:{state:InventoryState;saving:boolean;blocked:boolean;error:string;onReview:(revision:number,payload:Record<string,unknown>)=>Promise<boolean>;onCalibrate:(item:FoodItem)=>void;onEdit:(item:FoodItem)=>void}){
  const today=canonicalLocalDate();
  const reviews=useMemo(()=>pendingFoodReviews(state),[state,today]);
- const pending=state.items.filter(item=>item.status==="pending"&&!reviews.some(row=>row.item.id===item.id));
+ // A balance dispute and a pending physical check can apply to the same item.
+ const pending=state.items.filter(item=>item.status==="pending"&&item.quantity!==0);
+ const history=state.inventoryReconciliationHistory?.slice().reverse()??[];
  const [selection,setSelection]=useState<{review:FoodReview;revision:number}|null>(null);
  const [note,setNote]=useState("");
- const history=state.inventoryReconciliationHistory?.filter(event=>event.reviewOnly).slice().reverse()??[];
+ const [keepPackages,setKeepPackages]=useState(false);
  const selected=selection?.review, item=selected?.item;
  const stale=blocked||selection?.revision!==state.revision;
+ const needsPackageChoice=selected?.canKeepPackageCount===true&&!selected.canConfirm;
+ const canSubmit=Boolean(!stale&&!saving&&note.trim()&&(selected?.canConfirm||(needsPackageChoice&&keepPackages)));
+ const onClose=()=>{setSelection(null);setNote("");setKeepPackages(false);};
  if(!reviews.length&&!pending.length&&!history.length)return null;
- const onClose=()=>{setSelection(null);setNote("");};
  return <>
- <details className="stock-review panel">
-  <summary>{reviews.length+pending.length?<><span>{uiText("Needs attention")} <b>{reviews.length+pending.length}</b></span><small>{uiText("Stock checks")} {reviews.length} · {uiText("Pending items")} {pending.length}</small></>:uiText("Stock review history")}</summary>
-  {reviews.map(row=><div className="review-row" key={row.item.id}>
-   <div><strong>{row.item.name}</strong><p>{reviewReason(row)} · {row.days.map(day=>day.date).join(", ")}</p></div>
-   <span>{uiText("On the books")} {reviewAmount(row.item.quantity,row.item.unit)}</span>
-   <button className="button secondary" disabled={saving} onClick={()=>{setSelection({review:row,revision:state.revision});setNote("");}}>{uiText("Review records")}</button>
-  </div>)}
-  {pending.map(food=><div className="review-row" key={food.id}><strong>{food.name}</strong><span>{uiText("Pending item")}</span><button className="button secondary" disabled={saving} onClick={()=>onEdit(food)}>{uiText("Edit")}</button></div>)}
-  {history.length>0&&<details className="review-history"><summary>{uiText("Kept previous balances")} · {history.length}</summary>
-   {history.map(entry=><div key={entry.operationId}><strong>{entry.itemAfter.name}</strong> · {entry.planCreditBeforeAfter.map(day=>day.date).join(", ")}<p>{entry.sourceText}</p></div>)}
+ <div className="stock-review-list">
+  {reviews.length>0&&<details className="stock-review panel balance-checks">
+   <summary>
+    <span className="review-icon"><Scale size={18} aria-hidden="true"/></span>
+    <span>{uiText("Stock discrepancies")}</span><b>{reviews.length}</b>
+    <ChevronDown size={17} aria-hidden="true"/>
+   </summary>
+   {reviews.map(row=><div className="review-row" key={row.item.id}>
+    <div className="review-product">
+     <strong>{row.item.name}</strong>
+     <p>{reviewReason(row)}</p>
+     <small>{row.days.map(day=>day.date).join(", ")}</small>
+    </div>
+    <div className="review-amount">
+     <span>{uiText("On the books")}</span>
+     <strong>{reviewAmount(row.item.quantity,row.item.unit)}</strong>
+     {row.item.manualPackageCount===true&&<small className="manual-package-count">{uiText("Manual package count")}</small>}
+    </div>
+    <button className="button secondary" disabled={saving} aria-label={uiText("Review records")+" · "+row.item.name}
+      onClick={()=>{setSelection({review:row,revision:state.revision});setNote("");setKeepPackages(false);}}>
+      {uiText("Review records")}<ChevronRight size={15} aria-hidden="true"/>
+    </button>
+   </div>)}
   </details>}
- </details>
+  {pending.length>0&&<details className="stock-review panel physical-checks">
+   <summary>
+    <span className="review-icon"><Package size={18} aria-hidden="true"/></span>
+    <span>{uiText("Item status to confirm")}</span><b>{pending.length}</b>
+    <ChevronDown size={17} aria-hidden="true"/>
+   </summary>
+   <p className="review-help">{uiText("Pending items stay out of meal plans. Storage location alone cannot confirm their condition.")}</p>
+   {pending.map(food=><div className="review-row" key={food.id}>
+    <div className="review-product">
+     <strong>{food.name}</strong>
+     <p>{pendingItemHelp(food)}</p>
+     {food.notes&&<details className="pending-notes"><summary>{uiText("Notes")}</summary><p>{food.notes}</p></details>}
+    </div>
+    <div className="review-amount"><span>{uiText("On the books")}</span><strong>{reviewAmount(food.quantity,food.unit)}</strong></div>
+    <button className="button secondary" disabled={saving||blocked} aria-label={uiText("Check status")+" · "+food.name} onClick={()=>onEdit(food)}>
+      {uiText("Check status")}<Pencil size={14} aria-hidden="true"/>
+    </button>
+   </div>)}
+  </details>}
+  {history.length>0&&<details className="stock-review review-history">
+   <summary><History size={16} aria-hidden="true"/><span>{uiText("Stock review history")}</span><b>{history.length}</b><ChevronDown size={15} aria-hidden="true"/></summary>
+   {history.map(entry=><div className="review-row" key={entry.operationId}>
+    <div className="review-product">
+     <strong>{entry.itemAfter.name}</strong>
+     <p>{entry.sourceText}</p>
+     {entry.planCreditBeforeAfter.length>0&&<small>{entry.planCreditBeforeAfter.map(day=>day.date).join(", ")}</small>}
+    </div>
+    <div className="review-amount">
+     <span>{entry.reviewOnly?uiText("Balance kept"):uiText("Balance reconciled")}</span>
+     <strong>{!entry.reviewOnly&&reviewAmount(entry.itemBefore.quantity,entry.itemBefore.unit)+" → "}{reviewAmount(entry.itemAfter.quantity,entry.itemAfter.unit)}</strong>
+     {entry.itemAfter.manualPackageCount===true&&<small className="manual-package-count">{uiText("Manual package count")}</small>}
+    </div>
+    <time dateTime={entry.at}>{time(entry.at,true)}</time>
+   </div>)}
+  </details>}
+ </div>
  {selection&&selected&&item&&<Modal title={uiText("Review records")} subtitle={item.name} saving={saving} onClose={onClose}>
-  <form onSubmit={async event=>{event.preventDefault();if(stale||saving||!selected.canConfirm||!note.trim())return;
-   if(await onReview(selection.revision,{itemId:item.id,planIds:selected.days.map(day=>day.planId),confirmed:true,sourceText:note.trim(),bookQuantity:item.quantity,unit:item.unit}))onClose();}}>
+  <form className="stock-review-form" onSubmit={async event=>{
+    event.preventDefault();
+    if(!canSubmit)return;
+    if(await onReview(selection.revision,{
+      itemId:item.id,planIds:selected.days.map(day=>day.planId),confirmed:true,sourceText:note.trim(),bookQuantity:item.quantity,unit:item.unit,
+      ...(needsPackageChoice?{keepPackageCount:true}:{}),
+    }))onClose();
+  }}>
   <div className="modal-body review-dialog">
-   <strong>{uiText("On the books")} · {reviewAmount(item.quantity,item.unit)}</strong><p>{reviewReason(selected)}</p>
-   <table><thead><tr><th>{uiText("Date")}</th><th>{uiText("Reported intake")}</th><th>{uiText("Earlier credit")}</th></tr></thead>
+   <div className="review-summary">
+    <Scale size={22} aria-hidden="true"/>
+    <div><span>{uiText("On the books")}</span><strong>{reviewAmount(item.quantity,item.unit)}</strong></div>
+    <p>{reviewReason(selected)}</p>
+   </div>
+   <table><thead><tr><th scope="col">{uiText("Date")}</th><th scope="col">{uiText("Reported intake")}</th><th scope="col">{uiText("Earlier credit")}</th></tr></thead>
     <tbody>{selected.days.map(day=><tr key={day.planId}><td>{day.date}</td><td>{reviewAmount(day.quantity,day.unit)}</td><td>{day.credited?reviewAmount(day.credited.quantity,day.credited.unit):uiText("None posted")}</td></tr>)}</tbody>
    </table>
-   {selected.canConfirm?<><p>{item.quantity===null?uiText("Confirm only if you intentionally leave this balance untracked."):uiText("Confirm only if this balance already includes all the listed intake.")} {uiText("This preserves stock, credits and intake. Changes to these records will require another review.")}</p>
-   <label>{uiText("How did you verify this?")}<textarea required maxLength={1000} rows={3} value={note} onChange={event=>setNote(event.target.value)}/></label></>:
+   {selected.canConfirm||needsPackageChoice?<>{needsPackageChoice?
+      <label className="review-package-choice"><input type="checkbox" required disabled={saving||stale} checked={keepPackages} onChange={event=>setKeepPackages(event.target.checked)}/>
+       <span>{uiText("Keep this package count. Record intake without subtracting packages until I report a new count or finish.")}</span>
+      </label>:
+      <p>{item.quantity===null?uiText("Confirm only if you intentionally leave this balance untracked."):uiText("Confirm only if this balance already includes all the listed intake.")} {uiText("This preserves stock, credits and intake. Changes to these records will require another review.")}</p>}
+     <label>{uiText("How did you verify this?")}<textarea required disabled={saving||stale} maxLength={1000} rows={3} value={note} onChange={event=>setNote(event.target.value)}/></label></>:
     <p>{uiText("Leave this pending until the quantities, date and units can be verified. A plan alone cannot confirm consumption.")}</p>}
-   {item.category!=="supplement"&&<button className="review-count" disabled={saving||stale} type="button" onClick={()=>{onClose();onCalibrate(item as FoodItem);}}>{uiText("Have a new count? Review balance calibration")}</button>}
+   {item.category!=="supplement"&&<button className="review-count" disabled={saving||stale} type="button" onClick={()=>{onClose();onCalibrate(item as FoodItem);}}>{uiText("Have a new count? Review balance calibration")}<ChevronRight size={16} aria-hidden="true"/></button>}
    {(stale||error)&&<p className="form-error" role="alert">{stale?uiText("Inventory or intake changed. Close and reopen the balance reconciliation."):error}</p>}
   </div>
   <div className="modal-footer"><button className="button secondary" type="button" disabled={saving} onClick={onClose}>{uiText("Keep pending")}</button>
-   {selected.canConfirm&&<button className="button primary" type="submit" disabled={saving||stale||!note.trim()}>{uiText("Confirm without changing stock")}</button>}
+   {(selected.canConfirm||needsPackageChoice)&&<button className="button primary" type="submit" disabled={!canSubmit}>{uiText("Confirm without changing stock")}</button>}
   </div></form>
  </Modal>}
  </>;

@@ -20,6 +20,7 @@ export type NutrientKey = 'kcal' | 'protein' | 'carbs' | 'fat';
 export type PlanningItem = Pick<FoodItem, 'id' | 'name' | 'category' | 'quantity' | 'unit' | 'status' | 'priority' | 'gramsPerUnit' | 'confirmedAt' | 'updatedAt'> & Partial<Pick<FoodItem, 'brand' | 'location' | 'notes' | 'ingredients' | 'supplementFacts' | 'freshness'>> & PlanningPriorityMetadata & {
   nutrition: Omit<FoodNutrition, 'sourceText' | 'nutrientSources' | 'sourceNote'> & { nutrientSources: Record<NutrientKey, NutritionSource>; sourceNote?: string };
   aliases?: string[];
+  manualPackageCount?: true;
   storedCategory?: FoodItem['category']; bakingIngredientKind?: string;
   accountingContext?: ItemAccountingContext; bookQuantity?: number | null;
   forecast?: StockForecast;
