@@ -25,20 +25,22 @@ test('planning guidance retains exact portions, dates and scope without promotin
   const original = state();
   const today = planningBrief(original, date, date);
   assert.deepEqual(today.active[0].change, change);
-  assert.equal(today.suggestions[0].dates.length, 2);
-  assert.deepEqual(today.recentEdits.map(row => row.key), ['edit-3', 'edit-1']);
+  assert.deepEqual(today.suggestions, [], 'an active rule covers this suggestion');
+  assert.deepEqual(today.recentEdits.map(row => row.key), ['edit-3']);
   assert.equal(today.itemUses[0].note, 'For toast');
   const tomorrow = planningBrief(original, '2026-04-25', date);
   assert.equal(tomorrow.active.length, 0);
   assert.equal(tomorrow.itemUses.length, 0);
-  assert.equal(tomorrow.suggestions.length, 1);
+  assert.equal(tomorrow.suggestions[0].dates.length, 2);
+  assert.deepEqual(tomorrow.recentEdits.map(row => row.key), ['edit-3', 'edit-1']);
   assert.deepEqual(original, state());
 });
 
 test('the compact brief flags omissions and full reads page through a single revision', () => {
   const data = state();
   data.planningMemory.feedbackRules = Array.from({ length: 24 }, (_, index) =>
-    ({ key: 'rule-' + index, date, scope: 'lasting', reason: 'x'.repeat(280), change }));
+    ({ key: 'rule-' + index, date, scope: 'lasting', reason: 'x'.repeat(280),
+      change: { ...change, before: { ...change.before, itemId: 'bread-' + index }, after: { ...change.after, itemId: 'bread-' + index } } }));
   const brief = planningBrief(data, date, date);
   assert.ok(brief.omitted.active > 0);
   assert.equal(brief.active.length + brief.omitted.active, 24);

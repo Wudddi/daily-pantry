@@ -1,0 +1,23 @@
+.stock-review.panel { margin:0 0 14px; color:#37543a; font-size:14px; padding:0 18px; }
+.stock-review summary { cursor:pointer; padding:14px 0; font-weight:600; line-height:1.6; }
+.stock-review summary b { color:#8a531d; background:#faf0df; padding:3px 7px; border-radius:6px; margin-left:4px; }
+.stock-review summary small { margin-left:16px; color:#63765a; font-weight:400; }
+.review-row,.review-history div { padding:13px 0; border-top:1px solid #e9ecdf; overflow-wrap:anywhere; }
+.review-row { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) auto auto; gap:16px; }
+.review-row span { font-variant-numeric:tabular-nums; }
+.review-row .button { min-height:40px; font-size:13px; }
+.stock-review p,.review-dialog p { color:#5a6d52; line-height:1.55; margin:4px 0; }
+.review-dialog { display:grid; gap:12px; font-size:14px; overflow-wrap:anywhere; }
+.review-dialog table { width:100%; border-collapse:collapse; text-align:left; font-variant-numeric:tabular-nums; }
+.review-dialog th,.review-dialog td { font-size:13px; padding:9px 5px; border-bottom:1px solid #e7ebdf; }
+.review-dialog th { background:#f4f6ee; }
+.review-dialog textarea { display:block; width:100%; border:1px solid #c6d2bc; border-radius:9px; color:inherit; background:#fffefa; padding:10px; font:inherit; margin-top:6px; }
+.review-count { text-align:left; text-decoration:underline; color:#3e633e; padding:7px 0; }
+@media (max-width:680px) {
+ .stock-review.panel { padding:0 12px; font-size:13px; }
+ .stock-review summary small { margin-left:8px; }
+ .review-row { grid-template-columns:minmax(0,1fr) auto; gap:4px; }
+ .review-row div,.review-row>strong { grid-column:1/-1; }
+ .review-row .button { min-height:44px; }
+ .review-dialog textarea { font-size:16px; }
+}

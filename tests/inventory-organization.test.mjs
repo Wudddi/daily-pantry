@@ -1,9 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inventoryViewItems, inventoryScopeCounts, groupInventoryItems, isInventoryArchived } from '../lib/inventory-organization.mjs';
+import { inventoryViewItems, inventorySearchSections, inventoryScopeCounts, groupInventoryItems, isInventoryArchived } from '../lib/inventory-organization.mjs';
 import { applyMutation, validateItem } from '../lib/inventory.mjs';
 import { matchExistingProducts } from '../lib/inventory-product-identity.mjs';
 const food=(id,category='protein',patch={})=>({id,name:id,category,quantity:1,status:'available',priority:false,nutrition:{kcal:100,protein:10,carbs:5,fat:3},...patch});
+test('global matches keep available, pending and retained labels separate across all scopes',()=>{
+ const items=[
+   food('bread','bread',{aliases:['chocolate chip']}),
+   food('mix','baking',{ingredients:'Dark chocolate'}),
+   food('supp','supplement',{supplementFacts:'Chocolate flavour'}),
+   food('spice','spice',{notes:'For chocolate pudding'}),
+   food('portions','prepared',{status:'pending',quantity:null,planningIntent:{kind:'reserve',note:'chocolate cake'}}),
+   food('archive','dessert',{status:'archived',quantity:85,brand:'Chocolate'}),
+   food('empty','dessert',{status:'available',quantity:0,name:'Chocolate'}),
+ ];
+ const before=structuredClone(items);
+ assert.deepEqual(inventoryViewItems(items,{filter:'available'}).map(i=>i.id),['bread']);
+ assert.deepEqual(inventoryViewItems(items,{filter:'pending'}).map(i=>i.id),['portions']);
+ const sections=inventorySearchSections(items,'  ＣhoCoLate  ');
+ assert.deepEqual(sections.map(s=>[s.key,s.items.map(i=>i.id)]),[
+   ['available',['bread','mix','spice','supp']],['pending',['portions']],['archive',['archive','empty']]
+ ]);
+ assert.deepEqual(inventorySearchSections(items,'   '),[]);
+ assert.deepEqual(inventorySearchSections(items,'no-matches'),[]);
+ assert.deepEqual(items,before);
+});
 test('daily foods, supplements, condiments and reusable archive are disjoint and retain all records',()=>{
  const items=[food('beef'),food('pending','prepared',{status:'pending',quantity:null}),food('fishoil','supplement'),food('mustard','condiment'),food('finished','protein',{status:'depleted',quantity:0}),food('old','bread',{status:'archived'}),food('legacy-zero','vegetable',{quantity:0})];
  assert.deepEqual(inventoryScopeCounts(items),{food:2,baking:0,supplement:1,condiment:1,archive:3});

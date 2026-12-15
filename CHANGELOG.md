@@ -4,6 +4,11 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-14
 
+- The inventory review list compares reported intake with posted credits by date. Confirmed, already-covered records can be closed with evidence without changing quantities or rewriting debits. Replayed reports stay covered, and changed historical facts reopen review.
+- Meal totals now honor explicit skips and corrected quantities. Forecasts for later dates subtract only outstanding earlier meals. Changing a recipe portion and moving part of it to another meal have separate controls.
+- Date-specific requests take precedence over temporary and long-term preferences. Recipe changes caused by insufficient stock are excluded from preference learning, and usable familiar meals rank ahead of unavailable combinations.
+- The daily screen groups planning tools and settings, shows energy per recipe, and supports moving reported extras for display. Inventory search includes other categories and past products, with quicker access to counts, restocking and planning uses.
+
 - Daily Meals now shows recent menu changes, familiar meals and a menu check. The library uses reported meals from the past 90 days, retains dish portions and distinguishes favorites from hidden combinations.
 - Each saved food, recipe portion or time adjustment records a before-and-after comparison. Repeat changes across separate dates can become reviewable suggestions. Pantry shortages, checkmarks, display moves and intake reports do not establish preferences. Users can accept, dismiss or forget feedback.
 - Chat can read date-specific planning guidance and store an explicit reason with an edit for one day, a temporary period, ongoing use or a specific ingredient. Inventory items can be set aside for a dish, prioritized, marked for preparation, paused or limited to explicit requests.

@@ -117,11 +117,11 @@ function FeedbackEditor({ source, items, busy, onSave, onCancel }: {
 }
 
 export default function PlanFeedback({ state, date, busy, mutate }: Props) {
-  const { recent, suggestions, active } = readPlanFeedback(state.planningMemory, date);
+  const { recent, suggestions, active, overridden } = readPlanFeedback(state.planningMemory, date);
   const [editingKey, setEditing] = useState('');
   const [showAll, setShowAll] = useState(false);
   const visibleEntries = showAll ? recent : recent.slice(0, 5);
-  const activeKeys = new Set(active.map(rule => rule.key));
+  const activeKeys = new Set([...active, ...overridden].map(rule => rule.key));
   const canReview = (row: typeof recent[number]) => row.scope === 'observation' && row.changes.some(change => !change.reviewed);
   const editing = suggestions.some(row => row.key === editingKey)
     || visibleEntries.some(row => row.key === editingKey && canReview(row)) ? editingKey : '';
@@ -166,6 +166,21 @@ export default function PlanFeedback({ state, date, busy, mutate }: Props) {
     return <button type="button" disabled={busy || !!editing}
       onClick={() => void review({ decision: 'forget', key: entry.key })}>{uiText("Forget edit")}</button>;
   }
+  function ruleRow(rule: typeof active[number]) {
+    return <div className="feedback-row" key={rule.key}>
+      <div className="feedback-main">
+        <p className="feedback-meta">
+          <span>{scopes[rule.scope]}</span>
+          {rule.until && <span>{uiText("Through ")}{rule.until}</span>}
+          {rule.itemId && <span>{items.find(item => item.id === rule.itemId)?.name}</span>}
+        </p>
+        <p className="feedback-change">{rule.reason}</p>
+        {rule.change && rule.reason !== changeText(rule.change) && <p className="feedback-note">{changeText(rule.change)}</p>}
+      </div>
+      <button type="button" disabled={busy || !!editing}
+        onClick={() => void review({ decision: 'forget', key: rule.key })}>{uiText("Forget preference")}</button>
+    </div>;
+  }
   if (!recent.length && !suggestions.length && !active.length) {
     return <p className="plan-feedback">{uiText("After you adjust a saved menu, changes appear here. Repeated edits become suggestions you can review.")}</p>;
   }
@@ -182,18 +197,11 @@ export default function PlanFeedback({ state, date, busy, mutate }: Props) {
     </section>}
     {active.length > 0 && <section>
       <h3>{uiText("Preferences in effect")} · {date}</h3>
-      {active.map(rule => <div className="feedback-row" key={rule.key}>
-        <div className="feedback-main">
-          <p className="feedback-meta">
-            <span>{scopes[rule.scope]}</span>
-            {rule.until && <span>{uiText("Through ")}{rule.until}</span>}
-            {rule.itemId && <span>{items.find(item => item.id === rule.itemId)?.name}</span>}
-          </p>
-          <p className="feedback-change">{rule.reason}</p>
-        </div>
-        <button type="button" disabled={busy || !!editing}
-          onClick={() => void review({ decision: 'forget', key: rule.key })}>{uiText("Forget preference")}</button>
-      </div>)}
+      {active.map(ruleRow)}
+      {overridden.length > 0 && <details>
+        <summary>{uiText("Saved preferences overridden on this date")} · {overridden.length}</summary>
+        {overridden.map(ruleRow)}
+      </details>}
     </section>}
     {recent.length > 0 && <section>
       <h3>{uiText("Recent menu edits")}</h3>
@@ -203,6 +211,8 @@ export default function PlanFeedback({ state, date, busy, mutate }: Props) {
             {entry.scope !== 'observation' && <span>{scopes[entry.scope]}</span>}
           </p>
           {entry.changes.map((change, index) => <p className="feedback-change" key={index}>{changeText(change)}</p>)}
+          {entry.scope === 'observation' && entry.changes.some(change => change.stockConstrained) &&
+            <p className="feedback-note">{uiText("Changes due to short stock do not count toward suggestions.")}</p>}
           {!!entry.omittedChanges && <p className="feedback-note">+{entry.omittedChanges}{uiText(" other changes")}</p>}
           {entry.reason && <p className="feedback-note">{entry.reason}</p>}
         </div>

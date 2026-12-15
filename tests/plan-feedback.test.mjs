@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clearPurposeFeedback, readPlanFeedback, recordPlanFeedback, reviewPlanFeedback } from '../lib/plan-feedback.mjs';
 import { applyMutation, validateItem } from '../lib/inventory.mjs';
+import { reviewMenu } from '../lib/menu-review.mjs';
 
 const DATE = '2026-05-01';
 const NOW = DATE + 'T12:00:00.000Z';
@@ -184,6 +185,88 @@ test('explicit corrections suppress conflicting suggestions only while applicabl
   assert.equal(permanent.feedbackRules.length, 4);
   assert.equal(readPlanFeedback(permanent, '2026-05-10').suggestions.length, 0);
   assert.equal(readPlanFeedback(permanent, '2026-05-10').recent.length, 6);
+});
+
+test('a one-day exception outranks recent temporary rules and falls back to the standing amount', () => {
+  const change = (prior, next) => ({ kind: 'amount', slot: 'breakfast',
+    before: { ...line('oats', prior), name: 'Oats' }, after: { ...line('oats', next), name: 'Oats' } });
+  const today = { key: 'today', date: DATE, scope: 'day', reason: 'Today only', change: change(40, 80) };
+  const permanent = { key: 'usual', date: DATE, scope: 'lasting', reason: 'Regular portion', change: change(80, 40) };
+  const phase = { key: 'week', date: DATE, scope: 'phase', reason: 'This week', until: '2026-05-08', change: change(80, 50) };
+  const shortPhase = { ...phase, key: 'weekend', until: '2026-05-02', change: change(80, 60) };
+  const otherMeal = { ...permanent, key: 'lunch', change: { ...permanent.change, slot: 'lunch' } };
+  const planningMemory = { feedbackRules: [otherMeal, permanent, shortPhase, phase, today] };
+  const original = structuredClone(planningMemory);
+  const keys = date => readPlanFeedback(planningMemory, date).active.map(rule => rule.key);
+  assert.deepEqual(keys(DATE), ['today', 'lunch']);
+  assert.deepEqual(keys('2026-05-02'), ['weekend', 'lunch']);
+  assert.deepEqual(keys('2026-05-03'), ['week', 'lunch']);
+  assert.deepEqual(keys('2026-05-09'), ['lunch', 'usual']);
+  assert.deepEqual(readPlanFeedback(planningMemory, DATE).overridden.map(rule => rule.key), ['weekend', 'week', 'usual']);
+  const warnings = date => reviewMenu({ items, planningMemory }, menu(date)).issues.filter(issue => issue.code === 'prior_edit');
+  assert.equal(warnings(DATE).length, 0, 'the old portion cannot undo the explicit exception');
+  assert.deepEqual(warnings('2026-05-03').map(row => row.key), ['week']);
+  assert.deepEqual(planningMemory, original);
+});
+
+test('different food IDs, units, times and ingredient purposes remain independent on the same date', () => {
+  const timing = { kind: 'time', slot: 'breakfast', before: { name: '09:00' }, after: { name: '08:00' } };
+  const changes = [
+    { kind: 'swap', slot: 'breakfast', before: line('oats', 50), after: line('pear', 50) },
+    { kind: 'amount', slot: 'breakfast', before: line('pear', 50), after: line('pear', 100) },
+    { kind: 'amount', slot: 'breakfast', before: { ...line('oats', 4), unit: 'ml' }, after: { ...line('oats', 2), unit: 'ml' } },
+    timing, { ...timing, after: { name: '07:30' } },
+  ];
+  const rules = changes.map((change, index) => ({ key: 'rule-' + index, scope: [0, 3].includes(index) ? 'day' : 'lasting', date: DATE, change }));
+  rules.push({ key: 'use', scope: 'purpose', date: DATE, itemId: 'oats', change: changes[0] });
+  assert.deepEqual(readPlanFeedback({ feedbackRules: rules }, DATE).overridden.map(row => row.key), ['rule-4']);
+});
+
+test('short stock excludes scaled recipes from inferred preferences and preserves explicit choices', () => {
+  const stock = items.map(item => ({ ...item, quantity: item.id === 'oats' ? 40 : 200, status: 'available' }));
+  for (const action of ['scale_recipe_group', 'patch_meal_plan', 'save_meal_plan_draft']) {
+    let memory;
+    for (const [revision, date] of [DATE, '2026-05-02'].entries()) {
+      const before = menu(date);
+      before.meals[0].recipeGroups = [{ id: 'cake', name: 'Oat cake', portion: 1, lineIds: ['oats', 'pear'] }];
+      const after = structuredClone(before);
+      after.meals[0].recipeGroups[0].portion = 0.5;
+      for (const line of after.meals[0].plannedItems) line.quantity /= 2;
+      memory = recordPlanFeedback({ revision, plans: [before], items: stock, planningMemory: memory }, [after],
+        { action, planId: before.id, plan: after, operationId: 'halve-' + revision }, NOW);
+    }
+    assert.equal(memory.feedbackEntries.length, 2);
+    assert.equal(memory.feedbackEntries[0].changes[0].stockConstrained, true);
+    assert.deepEqual(readPlanFeedback(memory, DATE).suggestions, []);
+    const explicit = reviewPlanFeedback(memory, { key: 'edit-1', decision: 'accept', scope: 'lasting', wording: 'Half a cake' }, NOW);
+    assert.equal(readPlanFeedback(explicit, DATE).active[0].reason, 'Half a cake');
+  }
+});
+
+test('stock checks account for eaten food, old credits and earlier menus without changing inventory', () => {
+  const stock = items.map(item => ({ ...item, quantity: item.id === 'oats' ? 80 : 200, status: 'available' }));
+  const before = menu('2026-05-02');
+  before.meals[0].recipeGroups = [{ id: 'cake', name: 'Oat cake', portion: 1, lineIds: ['oats', 'pear'] }];
+  before.meals[1].state = 'completed';
+  before.meals[1].plannedItems.push(line('oats', 30, 'extra'));
+  before.meals[1].actualEntries = [line('oats', 30)];
+  function qualifies(previous = []) {
+    const state = { items: stock, plans: [...previous, before], revision: 3 };
+    const original = structuredClone(state);
+    const after = structuredClone(before);
+    after.meals[0].recipeGroups[0].portion = 0.5;
+    after.meals[0].plannedItems.forEach(food => { food.quantity /= 2; });
+    const memory = recordPlanFeedback(state, [after], { action: 'scale_recipe_group', planId: before.id, operationId: 'scale' }, NOW);
+    assert.deepEqual(state, original);
+    return !memory.feedbackEntries[0].changes[0].stockConstrained;
+  }
+  assert.equal(qualifies(), true, 'completed lunch no longer needs any oats');
+  assert.equal(qualifies([menu(DATE)]), false, 'an earlier planned meal can use the remaining oats');
+  stock[0].quantity = 40;
+  before.accountedDebits = [{ itemId: 'oats', unit: 'g', baselineToken: 'initial', quantity: 70 }];
+  assert.equal(qualifies(), true, 'the debit still covers 40 g after lunch');
+  stock[0].quantityBaselineToken = 'new-count';
+  assert.equal(qualifies(), false, 'an old credit cannot cover a new count');
 });
 
 test('short stock and repeatable one-off reallocation do not manufacture a taste preference', () => {

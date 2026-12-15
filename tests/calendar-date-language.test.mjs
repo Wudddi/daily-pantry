@@ -39,7 +39,7 @@ function initialPages(language) {
     const dataUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
     const stub=dataUrl('export default function Stub(){return null;} export function FoodNutritionList(){return null;} export function LimitedTextarea(){return null;}');
     const reactUrl=import.meta.resolve('react');
-    const captureUrl=dataUrl('import React from '+JSON.stringify(reactUrl)+'; export const states=[]; export const useMemo=React.useMemo; export function useState(initial){const result=React.useState(initial); states.push(result[0]); return result;}');
+    const captureUrl=dataUrl('import React from '+JSON.stringify(reactUrl)+'; export const states=[]; export const useMemo=React.useMemo, useRef=React.useRef; export function useState(initial){const result=React.useState(initial); states.push(result[0]); return result;}');
     const captured=await import(captureUrl);
     async function load(file,extra='',capture=false){
       let code=ts.transpileModule(fs.readFileSync(file,'utf8')+'\\n'+extra,{fileName:file,

@@ -1,5 +1,6 @@
 import type { MealSlot } from './diet-types';
 import type { FoodItem } from './inventory-types';
+import type { PlanningIntent } from './planning-intent.mjs';
 
 export type LibraryFood = {
   itemId: string | null;
@@ -7,6 +8,7 @@ export type LibraryFood = {
   quantity: number | null;
   unit: string;
   stock: 'available' | 'check' | 'missing';
+  earlierUse?: number | null;
 };
 
 export type LibraryMeal = {
@@ -20,6 +22,8 @@ export type LibraryMeal = {
   foods: LibraryFood[];
   stock: LibraryFood['stock'];
   portion?: number;
+  review?: (PlanningIntent & { itemId: string })[];
+  similarToFavorite?: { key: string; title: string };
 };
 
 export function matchingHiddenMeal(
@@ -31,11 +35,12 @@ export function matchingHiddenMeal(
   choices?: Record<string, 'favorite' | 'hidden'>
 ): boolean;
 
-export function buildMealLibrary(
-  state: {
-    items: readonly Pick<FoodItem, 'id' | 'name' | 'category' | 'unit' | 'status' | 'quantity'>[];
-    plans?: readonly unknown[];
-    planningMemory?: { mealChoices?: Record<string, 'favorite' | 'hidden'> };
-  },
-  options?: { includeHidden?: boolean; limit?: number; date?: string }
-): LibraryMeal[];
+type LibraryState = {
+  items: readonly Pick<FoodItem, 'id' | 'name' | 'category' | 'unit' | 'status' | 'quantity' | 'planningIntent'>[];
+  plans?: readonly unknown[];
+  planningMemory?: { mealChoices?: Record<string, 'favorite' | 'hidden'> };
+};
+type LibraryOptions = { includeHidden?: boolean; date?: string; targetDate?: string };
+export function mealReadiness(meal: LibraryMeal): number;
+export function mealLibraryEntries(state: LibraryState, options?: LibraryOptions): LibraryMeal[];
+export function buildMealLibrary(state: LibraryState, options?: LibraryOptions & { limit?: number }): LibraryMeal[];

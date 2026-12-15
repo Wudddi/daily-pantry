@@ -10,7 +10,7 @@ import { previewFoodBalanceReconciliation } from '../lib/food-balance-reconcilia
 let source=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
 source=source.replace('import HealthRecords, { LimitedTextarea } from "./health-records";','import React from "react"; const HealthRecords=()=>null; const LimitedTextarea=(props:any)=>React.createElement("textarea",props);');
 source=source.replace('import DietRecords from "./diet-records";','const DietRecords=()=>null;').replace(/import\s+["'][^"']+\.css["'];?/g,'');
-source+='\nexport {FoodRow,CalibrateModal,foodBalanceCalibrationPayload};';
+source+='\nexport {FoodRow,CalibrateModal,IntentModal,PlanningIntentFields,foodBalanceCalibrationPayload,FoodReviewCenter};';
 function compile(react=import.meta.resolve('react')){
  const output=ts.transpileModule(source,{fileName:'inventory-calibration.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  return 'data:text/javascript;base64,'+Buffer.from(output.replace(/(?<=^import[^;\n]*\s)from\s+(["'])([^"']+)\1/gm,(_m,_q,specifier)=>'from '+JSON.stringify(specifier==='react'?react:specifier.startsWith('@/')?new URL('../'+specifier.slice(2),import.meta.url).href:import.meta.resolve(specifier)))).toString('base64');
@@ -35,6 +35,18 @@ test('food row offers a separate balance calibration operation; supplements do n
  assert.match(renderToStaticMarkup(React.createElement(FoodRow,props)),/Reconcile balance/);
  assert.doesNotMatch(renderToStaticMarkup(React.createElement(FoodRow,{...props,item:food({category:'supplement'})})),/Reconcile balance/);
 });
+test('row shortcuts show on the food itself, long labels stay closed and original text is retained',()=>{
+ const item=food({quantity:25,notes:'Original note',ingredients:'Flour and salt'});
+ const props={item,disabled:false,onEdit(){},onConsume(){},onPriority(){},onDeplete(){},onCalibrate(){},onRestock(){},onIntent(){}};
+ const html=renderToStaticMarkup(React.createElement(FoodRow,props));
+ const actions=html.split('class="food-actions"')[1].split('<details')[0];
+ for(const label of ['Restock','Reconcile balance','Planning'])assert.ok(actions.includes(label),label);
+ assert.match(html,/<details class="inventory-note-details"><summary>Label and notes<\/summary>/);
+ assert.match(html,/Flour and salt/);
+ assert.match(html,/Original note/);
+ const supplement=renderToStaticMarkup(React.createElement(FoodRow,{...props,item:food({category:'supplement'})}));
+ assert.doesNotMatch(supplement,/Reconcile balance|>Planning</);
+});
 test('calibration asks for current total, previews prior intake and automatically covers every related plan',()=>{
  const state=fixture(),before=structuredClone(state),props=modalProps(state),html=renderToStaticMarkup(React.createElement(CalibrateModal,props));
  assert.equal(props.preview.recordedQuantity,60);
@@ -54,6 +66,81 @@ export function useMemo(fn){active.cursor++;return fn();}export function useEffe
 const hooks=await import(hooksUrl),Interactive=await import(compile(hooksUrl));
 function find(node,predicate){if(!node||typeof node!=='object')return null;if(!Array.isArray(node)&&predicate(node))return node;for(const child of Array.isArray(node)?node:[node.props?.children]){const result=find(child,predicate);if(result)return result;}return null;}
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?text(node.props?.children):'';
+test('review displays earlier credits and requires fresh evidence before closing',async()=>{
+ const state=fixture(),host=hooks.host(),requests=[];
+ state.plans[0].accountingIssues[0].itemId='kensington';
+ const render=()=>{hooks.begin(host);return Interactive.FoodReviewCenter({state,saving:false,blocked:false,error:'',onReview:async(...args)=>{requests.push(args);return true;}});};
+ const button=(tree,name)=>find(tree,node=>node.type==='button'&&text(node)===name);
+ let tree=render();
+ assert.match(text(tree),/Needs attention/);
+ button(tree,'Review records').props.onClick();
+ tree=render();
+ assert.match(text(tree),/Reported intakeEarlier credit/);
+ assert.equal(button(tree,'Confirm without changing stock').props.disabled,true);
+ find(tree,node=>node.type==='textarea').props.onChange({target:{value:'Count includes this meal.'}});
+ tree=render();
+ assert.equal(button(tree,'Confirm without changing stock').props.disabled,false);
+ state.revision++; tree=render();
+ assert.equal(button(tree,'Confirm without changing stock').props.disabled,true);
+ await find(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});
+ assert.equal(requests.length,0);
+ button(tree,'Keep pending').props.onClick();
+ button(render(),'Review records').props.onClick();
+ find(render(),node=>node.type==='textarea').props.onChange({target:{value:'Verified'}});
+ await find(render(),node=>node.type==='form').props.onSubmit({preventDefault(){}});
+ assert.equal(requests.length,1);assert.equal(requests[0][0],state.revision);
+ assert.deepEqual(requests[0][1].planIds,['calibration-day']);
+ assert.equal(requests[0][1].itemId,'kensington');assert.equal(requests[0][1].sourceText,'Verified');
+ assert.equal('quantity' in requests[0][1],false);
+});
+test('inventory defaults to available, search reaches archive and clearing restores the selected filter',()=>{
+ const host=hooks.host(),state=fixture();
+ state.items.push(food({id:'old',name:'Pudding mix',category:'baking',status:'archived',quantity:85}),
+   food({id:'pending',name:'Pudding portions',category:'prepared',status:'pending',quantity:null}));
+ host.cells[0]=state;host.cells[1]=false;
+ const render=()=>{hooks.begin(host);return Interactive.default();};
+ const hasRow=(tree,id)=>Boolean(find(tree,node=>node.type===Interactive.FoodRow&&node.props.item.id===id));
+ const search=(tree,value)=>find(tree,node=>node.props?.['aria-label']==='Search all inventory and archives').props.onChange({target:{value}});
+ let tree=render();
+ assert.ok(hasRow(tree,'kensington'));assert.ok(!hasRow(tree,'pending'));assert.ok(!hasRow(tree,'old'));
+ find(tree,node=>node.props?.role==='tab'&&text(node).startsWith('Pending portioning')).props.onClick();
+ tree=render();assert.ok(hasRow(tree,'pending'));assert.ok(!hasRow(tree,'kensington'));
+ search(tree,'Pudding');tree=render();
+ const archive=find(tree,node=>node.props?.className==='inventory-results inventory-results-archive');
+ assert.ok(archive&&hasRow(archive,'old'));assert.ok(!hasRow(archive,'pending'));
+ assert.ok(text(archive).includes('Retained balance'));assert.ok(hasRow(tree,'pending'));
+ search(tree,'');tree=render();assert.ok(!hasRow(tree,'old'));assert.ok(hasRow(tree,'pending'));assert.ok(!hasRow(tree,'kensington'));
+});
+test('quick planning editor saves only intent and priority and rejects a stale modal',async()=>{
+ const originalFetch=globalThis.fetch,host=hooks.host(),calls=[];
+ let state=fixture();
+ const old=structuredClone(state);
+ host.cells[0]=state;host.cells[1]=false;
+ const render=()=>{hooks.begin(host);return Interactive.default();};
+ globalThis.fetch=async(_url,options)=>{const payload=JSON.parse(options.body);calls.push(payload);state=applyMutation(state,payload,LATER);return{ok:true,status:200,json:async()=>({state})};};
+ try{
+  const tree=render(),stateRef=host.cells.filter(cell=>cell&&typeof cell==='object'&&'current' in cell&&cell.current===null).at(-1);
+  stateRef.current=state;
+  const row=tree=>find(tree,node=>node.type===Interactive.FoodRow&&node.props.item.id==='kensington');
+  row(tree).props.onIntent();
+  const modal=find(render(),node=>node.type===Interactive.IntentModal),formHost=hooks.host();
+  const form=()=>{hooks.begin(formHost);return Interactive.IntentModal(modal.props);};
+  const fields=find(form(),node=>node.type===Interactive.PlanningIntentFields);
+  const select=find(Interactive.PlanningIntentFields(fields.props),node=>node.type==='select');
+  select.props.onChange({target:{value:'reserve'}});
+  find(form(),node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].item,{id:'kensington',planningIntent:{kind:'reserve'},priority:false});
+  for(const key of ['quantity','quantityBaselineToken','nutrition','notes','confirmedAt'])assert.deepEqual(state.items[0][key],old.items[0][key]);
+  assert.equal(state.items[0].planningIntent.kind,'reserve');assert.deepEqual(state.plans,old.plans);
+  row(render()).props.onIntent();
+  const stale=find(render(),node=>node.type===Interactive.IntentModal);
+  stateRef.current={...state,revision:state.revision+1};
+  await stale.props.onSave({planningIntent:null,priority:false});
+  assert.equal(calls.length,1);
+ }finally{globalThis.fetch=originalFetch;}
+});
 function mount(props){const host=hooks.host();let tree;const render=patch=>{Object.assign(props,patch);hooks.begin(host);return tree=Interactive.CalibrateModal(props);};render();return{render,get tree(){return tree;},input(label,value){const input=find(tree,node=>node.type==='input'&&node.props['aria-label']===label);assert(input,label);input.props.onChange({target:{value}});render();},submit(){find(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});}};}
 test('saving a typed 620g balance with a recorded 60g report never consumes 60g again or drops pending old evidence',async()=>{
  let state=fixture();const actualBefore=structuredClone(state.plans[0].meals),calls=[];

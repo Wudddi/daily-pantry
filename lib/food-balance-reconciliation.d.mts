@@ -4,8 +4,12 @@ export type FoodBalanceReconciliationPreview = { itemId: string; planIds: string
   issues: FoodBalanceReconciliationIssue[]; errors: FoodBalanceReconciliationIssue[]; canReconcile: boolean;
   planDetails: { planId: string; actualQuantity: number; actualEntryIds: string[] }[] };
 export type InventoryReconciliationHistoryEntry = { operationId: string; at: string; sourceText: string; revisionBefore: number; revisionAfter: number;
+  reviewOnly?: true;
   itemBefore: FoodItem; itemAfter: FoodItem; planCreditBeforeAfter: { planId: string; date: string; unit: string; recordedQuantity: number; actualEntryIds: string[]; before: object; after: object }[];
   fingerprint: string; fingerprintLength: number };
 export function previewFoodBalanceReconciliation(state: unknown, itemId: string, at?: string): FoodBalanceReconciliationPreview;
 export function reconcileFoodInventoryBalance(state: InventoryState, payload: unknown, at: string): { items: FoodItem[]; plans: NonNullable<InventoryState['plans']>; historyEntry: Omit<InventoryReconciliationHistoryEntry, 'fingerprint' | 'fingerprintLength'>; detail: string };
 export function checkFoodBalanceReconciliationHistory(state: unknown): void;
+export type FoodReviewDay = { planId: string; date: string; codes: string[]; quantity: number | null; unit: string | null; credited: {quantity: number; unit: string} | null; actualEntryIds: string[] };
+export type FoodReview = { item: FoodItem; days: FoodReviewDay[]; canConfirm: boolean };
+export function pendingFoodReviews(state: unknown, at?: string): FoodReview[];

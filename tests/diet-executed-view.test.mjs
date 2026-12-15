@@ -81,7 +81,8 @@ test('unknown or incompatible actual quantities do not invent a remaining balanc
     assert.match(view.remainingItems[0].remainingNote, /Remaining balance needs review; original plan /);
   }
   const zero = mealExecutionView(meal({ state: 'in_progress', actualEntries: [actual('zero', "Pasta", 0, 'g', 'pasta')] }));
-  assert.equal(zero.remainingItems[0].quantity, 110);
+  assert.deepEqual(zero.remainingItems, [], 'explicit zero closes that food while the meal is in progress');
+  assert.equal(zero.plannedItems[0].quantity, 110, 'original plan remains available for comparison');
 });
 
 test('completed without food details never relabels the old planned food as eaten; original reports and previous plans stay readable', () => {

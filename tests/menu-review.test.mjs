@@ -134,11 +134,12 @@ test('hidden meals and prior edits are reviewed against the proposed meal date a
   const active = issues(reviewMenu(state, plan));
   assert.ok(active.includes('hidden_meal'));
   assert.ok(active.includes('prior_edit'));
-  assert.ok(active.includes('repeated_edit'));
+  assert.ok(!active.includes('repeated_edit'), 'the confirmed day rule already covers this warning');
   plan.date = '2026-04-24';
   state.items[1].planningIntent.until = '2026-04-23';
   const tomorrow = issues(reviewMenu(state, plan));
   assert.ok(!tomorrow.includes('prior_edit'));
+  assert.ok(tomorrow.includes('repeated_edit'));
   assert.ok(!tomorrow.includes('reserve'));
   plan.meals[1].state = 'in_progress';
   plan.meals[1].actualEntries = [{ itemId: 'oats', quantity: 100, unit: 'g' }];

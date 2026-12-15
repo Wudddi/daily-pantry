@@ -8,11 +8,14 @@ export type MenuIssue = {
     | 'check_balance' | 'shortage';
   meal?: string; time?: string; trainingTime?: string;
   quantity?: number; available?: number; name?: string; reason?: string;
+  onHand?: number; earlierUse?: number; shortfall?: number;
   itemId?: string; unit?: string; key?: string; before?: FeedbackItem; after?: FeedbackItem;
   nutrient?: PlanNutritionTotal['key']; value?: number; range?: [number, number];
 };
 export type MenuReview = {
   date: string; planId: string; upcomingMeals: number; totals: PlanNutritionTotal[]; issues: MenuIssue[];
+  sharedStock?: { itemId: string; name: string; unit: string; onHand: number; earlierUse: number; available: number }[];
+  sharedStockCount?: number;
   issueCount: number; truncated: boolean; activeRuleCount: number; instructions: string;
 };
 export function reviewMenu(state: unknown, plan: DietPlan, options?: {

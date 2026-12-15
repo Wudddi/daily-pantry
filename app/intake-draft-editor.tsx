@@ -26,6 +26,8 @@ export type IntakeDraftEditorProps = {
 
 const slots: Record<string, string> = { breakfast: uiText("Breakfast"), lunch: uiText("Lunch"), dinner: uiText("Dinner"), snack: uiText("Snack"), other: uiText("Other") };
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const movable = (row: ViewRow) => row.transferableQuantity ?? row.remainingQuantity;
+const canMove = (row: ViewRow) => row.canEdit && (movable(row) ?? 0) > 0;
 const number = (value: number) => new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 6 }).format(value);
 const showUnit = (unit: string) => unitLabel(unit);
 const amount = (value: number | null, unit: string) => finite(value) ? number(value) + ' ' + unitLabel(unit, value) : uiText("Needs review");
@@ -153,22 +155,23 @@ export default function IntakeDraftEditor({ plan, items, revision, busy, error =
   function openTransfer(meal: ViewMeal, row: ViewRow) {
     const target = view.meals.find(entry => entry.id !== meal.id && entry.id === nextMeal?.id)
       ?? view.meals.find(entry => entry.id !== meal.id && entry.state !== 'cancelled');
-    if (!target || !finite(row.remainingQuantity) || row.remainingQuantity <= 0) return;
-    setTransfer({ mode: 'out', fromMealId: meal.id, lineId: row.lineId, toMealId: target.id, amount: String(row.remainingQuantity) });
+    if (!target || !canMove(row)) return;
+    setTransfer({ mode: 'out', fromMealId: meal.id, lineId: row.lineId, toMealId: target.id, amount: String(movable(row)) });
   }
   const incoming = selected && selected.state !== 'cancelled' ? view.meals.filter(meal => meal.id !== selected.id && meal.state !== 'cancelled').flatMap(meal => meal.rows
-    .filter(row => row.canEdit && finite(row.remainingQuantity) && row.remainingQuantity > 0).map(row => ({ meal, row }))) : [];
+    .filter(canMove).map(row => ({ meal, row }))) : [];
   function openIncoming() {
     const first = incoming.find(entry => entry.meal.id === nextMeal?.id) ?? incoming[0];
     if (!first || !selected) return;
-    setTransfer({ mode: 'in', fromMealId: first.meal.id, lineId: first.row.lineId, toMealId: selected.id, amount: String(first.row.remainingQuantity) });
+    setTransfer({ mode: 'in', fromMealId: first.meal.id, lineId: first.row.lineId, toMealId: selected.id, amount: String(movable(first.row)) });
   }
   const sourceMeal = transfer ? view.meals.find(meal => meal.id === transfer.fromMealId) : undefined;
   const sourceRow = sourceMeal?.rows.find(row => row.lineId === transfer?.lineId);
+  const moveLimit = sourceRow ? movable(sourceRow) : null;
   const targetCompleted = !!transfer && plan.meals.some(meal => meal.id === transfer.toMealId && meal.state === 'completed');
   const transferNumber = transfer?.amount.trim() ? Number(transfer.amount) : NaN;
-  const validTransfer = !!sourceRow && finite(transferNumber) && transferNumber > 0 && finite(sourceRow.remainingQuantity)
-    && transferNumber <= sourceRow.remainingQuantity && transfer?.fromMealId !== transfer?.toMealId && (!targetCompleted || transfer.recordEaten === true);
+  const validTransfer = !!sourceRow && finite(transferNumber) && transferNumber > 0 && finite(moveLimit)
+    && transferNumber <= moveLimit && transfer?.fromMealId !== transfer?.toMealId && (!targetCompleted || transfer.recordEaten === true);
   function addTransfer() {
     if (!transfer || !sourceRow || !validTransfer) return;
     const transferId = crypto.randomUUID();
@@ -254,8 +257,10 @@ export default function IntakeDraftEditor({ plan, items, revision, busy, error =
           <div className="intake-food-name"><strong>{row.name}</strong>{origin && <p>{origin}</p>}<p>{uiText("Reported: ")}{amount(row.reportedQuantity, row.unit)}</p>{row.issue && <p className="intake-row-issue">{uiText(row.issue)}</p>}</div>
           <div className="intake-fixed-quantity"><span>{uiText("Meal plan")}</span><strong>{amount(row.plannedQuantity, row.unit)}</strong></div>
           <div className="intake-amount-field"><label htmlFor={headingId + encodeURIComponent(key)}>{uiText("Consumed so far")}</label><div><input id={headingId + encodeURIComponent(key)} aria-label={(slots[selected.slot] ?? uiText("This meal")) + ' ' + row.name + (origin ? " (" + origin + ")" : '') + uiText(" cumulative consumed amount")} type="number" min="0" step="any" inputMode="decimal" value={input} placeholder={row.unknown ? uiText("Unreported") : '0'} disabled={blocked || stale || !row.canEdit} onChange={event => editAmount(selected, row, event.target.value)}/><span>{showUnit(row.unit)}</span></div>{correction && <label className="intake-correction"><input type="checkbox" checked={consumed?.correctExistingActuals === true} disabled={blocked || stale} onChange={event => editAmount(selected, row, input, event.target.checked)}/><span>{uiText("This corrects a previously reported amount")}</span></label>}</div>
-          <div className="intake-fixed-quantity intake-remaining"><span>{uiText("Meal remainder")}</span><strong>{amount(row.remainingQuantity, row.unit)}</strong></div>
-          <button type="button" className="intake-transfer-button" disabled={blocked || stale || transfersClosed || !row.canEdit || !finite(row.remainingQuantity) || row.remainingQuantity <= 0 || view.meals.length < 2} onClick={() => openTransfer(selected, row)}><ArrowLeftRight size={15}/>{uiText("Save for another meal")}</button>
+          <div className="intake-fixed-quantity intake-remaining"><span>{uiText("Meal remainder")}</span><strong>{amount(row.remainingQuantity, row.unit)}</strong>
+            {row.transferableQuantity != null && <div><small>{uiText("Can move ")}{amount(row.transferableQuantity, row.unit)}</small></div>}
+          </div>
+          <button type="button" className="intake-transfer-button" disabled={blocked || stale || transfersClosed || !canMove(row) || view.meals.length < 2} onClick={() => openTransfer(selected, row)}><ArrowLeftRight size={15}/>{uiText("Save for another meal")}</button>
         </li>;
       })}</ul>
       {onAddFood && <button type="button" className="button secondary small" disabled={blocked || stale || draftConflict || transfersClosed || selected.state === 'cancelled' || hasInvalid} onClick={() => void addFood()} aria-label={uiText("Add inventory food to ") + (slots[selected.slot] ?? uiText("This meal"))}>{dirty ? uiText("Save draft and add from inventory") : uiText("＋ Add from inventory")}</button>}
@@ -269,9 +274,9 @@ export default function IntakeDraftEditor({ plan, items, revision, busy, error =
     {transfer && <div className="modal-backdrop intake-transfer-backdrop"><div className="modal intake-transfer-dialog" role="dialog" aria-modal="true" aria-labelledby={transferHeadingId} tabIndex={-1} ref={dialogRef}>
       <div className="modal-header"><div><span className="eyebrow">{uiText("Move uneaten food only")}</span><h2 id={transferHeadingId}>{transfer.mode === 'in' ? uiText("Move in from another meal") : uiText("Save for another meal")}</h2></div><button type="button" className="icon-button" aria-label={uiText("Close meal transfer")} onClick={() => setTransfer(null)}><X size={20}/></button></div>
       <div className="modal-body"><p className="intake-transfer-help">{uiText("Eating food from a later meal? Move it here first, then enter the cumulative consumed amount.")}</p>
-        {transfer.mode === 'in' ? <label className="field">{uiText("Food to move in")}<select aria-label={uiText("Choose incoming food")} value={rowKey(transfer.fromMealId, transfer.lineId)} onChange={event => { const [mealId, lineId] = JSON.parse(event.target.value) as string[]; const choice = incoming.find(entry => entry.meal.id === mealId && entry.row.lineId === lineId); if (choice) setTransfer({ ...transfer, fromMealId: mealId, lineId, amount: String(choice.row.remainingQuantity) }); }}>{incoming.map(({ meal, row }) => <option key={rowKey(meal.id, row.lineId)} value={rowKey(meal.id, row.lineId)}>{slots[meal.slot]}{" · "}{row.name}{uiText("(remaining: ")}{amount(row.remainingQuantity, row.unit)})</option>)}</select></label> : <div className="intake-transfer-source"><strong>{sourceRow?.name}</strong><span>{sourceMeal && slots[sourceMeal.slot]}{uiText(" · Remaining: ")}{sourceRow ? amount(sourceRow.remainingQuantity, sourceRow.unit) : uiText("Needs review")}</span></div>}
+        {transfer.mode === 'in' ? <label className="field">{uiText("Food to move in")}<select aria-label={uiText("Choose incoming food")} value={rowKey(transfer.fromMealId, transfer.lineId)} onChange={event => { const [mealId, lineId] = JSON.parse(event.target.value) as string[]; const choice = incoming.find(entry => entry.meal.id === mealId && entry.row.lineId === lineId); if (choice) setTransfer({ ...transfer, fromMealId: mealId, lineId, amount: String(movable(choice.row)) }); }}>{incoming.map(({ meal, row }) => <option key={rowKey(meal.id, row.lineId)} value={rowKey(meal.id, row.lineId)}>{slots[meal.slot]}{" · "}{row.name}{uiText("(can move: ")}{amount(movable(row), row.unit)})</option>)}</select></label> : <div className="intake-transfer-source"><strong>{sourceRow?.name}</strong><span>{sourceMeal && slots[sourceMeal.slot]}{uiText(" · Can move: ")}{sourceRow ? amount(moveLimit, sourceRow.unit) : uiText("Needs review")}</span></div>}
         <label className="field">{uiText("Destination meal")}<select aria-label={uiText("Choose target meal")} value={transfer.toMealId} disabled={transfer.mode === 'in'} onChange={event => setTransfer({ ...transfer, toMealId: event.target.value })}>{view.meals.filter(meal => meal.id !== transfer.fromMealId && meal.state !== 'cancelled').map(meal => <option key={meal.id} value={meal.id}>{slots[meal.slot] ?? meal.title}</option>)}</select></label>
-        <label className="field">{uiText("Amount to move (")}{sourceRow ? showUnit(sourceRow.unit) : ''})<input aria-label={uiText("Amount to move")} type="number" inputMode="decimal" min="0" step="any" max={sourceRow?.remainingQuantity ?? undefined} value={transfer.amount} onChange={event => setTransfer({ ...transfer, amount: event.target.value })}/><small>{uiText("Cannot exceed the uneaten amount. This only adds a draft transfer; the daily total is not increased.")}</small></label>
+        <label className="field">{uiText("Amount to move (")}{sourceRow ? showUnit(sourceRow.unit) : ''})<input aria-label={uiText("Amount to move")} type="number" inputMode="decimal" min="0" step="any" max={moveLimit ?? undefined} value={transfer.amount} onChange={event => setTransfer({ ...transfer, amount: event.target.value })}/><small>{uiText("Move only the uneaten amount. Moving a skipped portion adds it to the destination plan. Stock stays unchanged.")}</small></label>
         <label className="intake-completed"><input type="checkbox" checked={transfer.recordEaten === true} onChange={event => setTransfer({ ...transfer, recordEaten: event.target.checked })}/><span><strong>{uiText("This incoming amount has already been eaten")}</strong><small>{targetCompleted ? uiText("The target meal is finished. Explicitly confirm that this amount was also eaten.") : uiText("Leave unchecked if not eaten. You can enter the actual amount in the target meal later.")}{uiText(" Actual intake is submitted only when you click Record this intake.")}</small></span></label>
       </div><div className="modal-footer"><button type="button" className="button secondary" onClick={() => setTransfer(null)}>{uiText("Cancel")}</button><button type="button" className="button primary" disabled={!validTransfer} onClick={addTransfer}>{uiText("Add draft transfer")}</button></div>
     </div></div>}

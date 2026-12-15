@@ -58,6 +58,7 @@ test('saved meal choices and the empty state are visible without a write', () =>
   const [meal] = buildMealLibrary(state);
   let html = render({ ...state, planningMemory: { mealChoices: { [meal.key]: 'favorite' } } });
   assert.match(html, /aria-label="Remove from favorites · Oat cake" aria-pressed="true"/);
+  assert.match(html, /Favorites \(1\)/);
   html = render({ ...state, planningMemory: { mealChoices: { [meal.key]: 'hidden' } } });
   assert.match(html, /Hidden meals \(1\)/);
   assert.doesNotMatch(html, /Oat cake/);

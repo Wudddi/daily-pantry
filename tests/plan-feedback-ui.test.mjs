@@ -64,3 +64,14 @@ test('the editor starts with an editable short-term observation and offers only 
   assert.match(timeOnly, /Dinner · Unscheduled → 19:30/);
   assert.doesNotMatch(timeOnly, /Ingredient purpose/);
 });
+
+test('paused preferences are tucked away for the day and stock-driven changes are identified', () => {
+  const original = { key: 'usual', scope: 'lasting', date: '2026-02-10', reason: 'Regular cake', change };
+  const override = { key: 'exception', scope: 'day', date: '2026-02-11', reason: 'Birthday', change: { ...change,
+    before: change.after, after: change.before } };
+  const data = { feedbackRules: [original, override], feedbackEntries: [{ ...edit('11'), changes: [{ ...change, stockConstrained: true }] }] };
+  const html = render(data);
+  assert.match(html, /Birthday.*<details><summary>Saved preferences overridden on this date · 1<\/summary>.*Regular cake/);
+  assert.match(html, /Changes due to short stock do not count toward suggestions/);
+  assert.doesNotMatch(render(data, '2026-02-12'), /Birthday|overridden on this date/);
+});

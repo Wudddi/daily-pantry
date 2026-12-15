@@ -39,6 +39,10 @@ for(const language of ['zh-CN','en'])test(`explicit actual dishes render as two 
       assert.doesNotMatch(groups[index],/<details[^>]*\sopen/);
       const summary=strip(groups[index].split('</summary>')[0]);
       assert.ok(summary.includes(chinese?'半份':'Half portion'));
+      if (kind === 'meal-overview-recipe') {
+        // 167 g and 127 g respectively, already portioned at 125 kcal/100 g.
+        assert.match(summary,new RegExp([209,159][index]+'\\s*'+(chinese?'千卡':'kcal')));
+      }
       assert.match(summary,new RegExp(count+'\\s*'+(chinese?'项食材':'ingredients')));
       assert.doesNotMatch(groups[index],/Half DEMO|半份DEMO/);
     }
@@ -51,6 +55,7 @@ for(const language of ['zh-CN','en'])test(`explicit actual dishes render as two 
   const planned=blocks(output.planned,'meal-overview-recipe');assert.equal(planned.length,2);
   for(const [index,count]of[9,6].entries()){
     assert.ok(strip(planned[index]).includes(chinese?'半份':'Half portion'));
+    assert.match(strip(planned[index].split('</summary>')[0]),new RegExp([209,159][index]+'\\s*'+(chinese?'千卡':'kcal')));
     assert.match(strip(planned[index]),new RegExp(count+'\\s*'+(chinese?'项食材':'ingredients')));
   }
   assert.doesNotMatch(output.overview,/meal-overview-actions|Adjust portion|调整份量/);

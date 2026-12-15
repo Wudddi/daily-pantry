@@ -7,5 +7,6 @@ export function isInventoryArchived(item:OrganizationItem):boolean;
 export function inventoryItemInScope(item:OrganizationItem, scope:InventoryScope):boolean;
 export function inventoryScopeCounts(items:OrganizationItem[]):Record<InventoryScope,number>;
 export function compareInventoryItems(a:OrganizationItem,b:OrganizationItem,date?:string):number;
-export function inventoryViewItems<T extends OrganizationItem>(items:T[],options?:{scope?:InventoryScope;filter?:'all'|'priority'|'missing'|'pending';category?:string;query?:string;date?:string}):T[];
+export function inventorySearchSections<T extends OrganizationItem>(items:T[],query:string,date?:string):{key:'available'|'pending'|'archive';items:T[]}[];
+export function inventoryViewItems<T extends OrganizationItem>(items:T[],options?:{scope?:InventoryScope;filter?:'all'|'available'|'priority'|'missing'|'pending';category?:string;query?:string;date?:string}):T[];
 export function groupInventoryItems<T extends OrganizationItem>(items:T[]):{category:string;items:T[]}[];

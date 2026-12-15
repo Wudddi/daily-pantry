@@ -37,9 +37,66 @@ function plan(patch = {}) { return { id: 'daily-food-' + today(), format: 'meals
 function renderDay(p) { return renderToStaticMarkup(React.createElement(DietRecords, { state: { revision: 294, items: [], plans: [p], dietHistory: [] }, loading: false, saving: false, error: '', refresh: async () => {}, mutate: async () => { throw new Error('render must never write'); }, dispatchCheck: async () => { throw new Error('render must never check'); } })); }
 const actual = (id, name, quantity, unit = 'g') => ({ ...food(id, name, quantity, unit), quantitySource: 'reported', reportedAt: '2026-10-22T12:48:00Z', correctionHistory: [] });
 
+test('settlement controls are collapsed below meal content with the saved status visible', () => {
+  const html = renderDay(plan());
+  assert.ok(html.indexOf('diet-policy-settings') > html.indexOf('diet-menu-overview'));
+  assert.match(html, /<details class="diet-policy-settings" aria-label="Automatic settlement settings"><summary>Auto settlement off<\/summary>/);
+  assert.doesNotMatch(html, /Saved menus appear immediately\. Personal checks/);
+  const enabled = renderToStaticMarkup(React.createElement(DietRecords, {state: {
+    revision: 19, plans: [plan()], items: [], dailyMenuSettlementPolicy: { enabled: true, startsOn: today() }
+  }, error: ''}));
+  assert.match(enabled, /<summary>Auto settlement on<\/summary>/);
+  assert.match(enabled, /Disable auto settlement/);
+});
+
+test('planning prompt feedback follows the selected date, including clipboard failure and a late response', async () => {
+  // Isolated top-level hook host, with no system clipboard access.
+  const url = await componentUrl('diet-records.tsx');
+  const source = Buffer.from(url.split(',')[1], 'base64').toString();
+  const host = `
+    const cells = [];
+    let cursor = 0;
+    export function render() { cursor = 0; return DietRecords({state:null, error:''}); }
+    function useMemo(factory) { return factory(); }
+    function useState(initial) {
+      const index = cursor++;
+      if (!(index in cells)) cells[index] = typeof initial === 'function' ? initial() : initial;
+      return [cells[index], next => { cells[index] = next; }];
+    }
+    function useRef(initial) { return useState({current:initial})[0]; }
+    export const clipboard = {};
+    const navigator = { clipboard };
+  `;
+  const compiled = source.replace(/^import .* from .*react\/index\.js";$/m, '') + host;
+  const {render, clipboard} = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+  const nodes = element => React.Children.toArray(element).flatMap(item => React.isValidElement(item) ? [item, ...nodes(item.props.children)] : []);
+  const get = predicate => nodes(render()).find(node => predicate(node.props));
+  const byLabel = label => get(props => props['aria-label'] === label);
+  const copy = () => get(props => props.className === 'button primary').props.onClick();
+  const nextDate = () => byLabel('Next meal date').props.onClick();
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  clipboard.writeText = async () => {};
+  copy(); await tick();
+  assert.ok(get(props => props.children === 'View copied planning prompt'));
+  nextDate();
+  assert.ok(!get(props => props.children === 'View copied planning prompt'));
+  clipboard.writeText = async () => { throw Error('clipboard disabled'); };
+  copy(); await tick();
+  const manual = byLabel('Planning prompt').props;
+  assert.equal(manual.readOnly, true);
+  assert.ok(manual.value.includes(byLabel('Meal date').props.value));
+  let finish;
+  clipboard.writeText = () => new Promise(resolve => { finish = resolve; });
+  copy(); nextDate(); finish(); await tick();
+  assert.ok(!byLabel('Planning prompt'));
+  assert.ok(!get(props => props.children === 'View copied planning prompt'));
+});
+
 test('meal planning tools stay compact until opened and the menu check uses the remaining quantities', () => {
   const p = plan({ meals: [meal('breakfast')], supplementDoses: [] });
   const html = renderDay(p);
+  assert.match(html, /<details class="meal-planner"><summary><strong>Meal planning tools/);
+  assert.match(html, /Feedback · Library · Review/);
   for (const id of ['feedback', 'library', 'review']) {
     assert.ok(html.includes('aria-controls="meal-planner-' + id + '"'));
     assert.ok(html.includes('id="meal-planner-' + id + '"'));
@@ -55,7 +112,26 @@ test('meal planning tools stay compact until opened and the menu check uses the 
   assert.match(report, /Not enough for the remaining meals/);
   assert.match(report, /Needed 100 g/);
   assert.match(report, /Available 30 g/);
+  assert.match(report, /Short by 70 g/);
   assert.deepEqual(state, original);
+});
+
+test('the menu review distinguishes physical stock, earlier use and the projected shortfall', () => {
+  const earlier = plan({ meals: [meal('breakfast')], supplementDoses: [] });
+  const date = new Date(Date.parse(earlier.date) + 86400000).toISOString().slice(0, 10);
+  const target = { ...earlier, date, id: 'future' };
+  const render = quantity => renderToStaticMarkup(React.createElement(MenuReview, { plan: target, state: {
+    items: [{ id: 'breakfast-food', name: 'Oats', unit: 'g', status: 'available', quantity }], plans: [earlier, target],
+  } }));
+  const short = render(120);
+  assert.match(short, /On hand 120 g/);
+  assert.match(short, /Earlier meals need 100 g/);
+  assert.match(short, /Projected available 20 g/);
+  assert.match(short, /Short by 80 g/);
+  const enough = render(310);
+  assert.match(enough, /Also planned for earlier meals/);
+  assert.match(enough, /Projected available 210 g/);
+  assert.doesNotMatch(enough, /Short by/);
 });
 
 test('a saved four-meal draft is visible immediately without an adoption or confirmation gate', () => {

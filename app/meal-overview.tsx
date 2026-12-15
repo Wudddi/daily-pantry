@@ -5,7 +5,7 @@ import { ArrowDown, ChevronDown, Clock3, X } from 'lucide-react';
 import type { DietPlan, Meal } from '@/lib/diet-types';
 import type { PlanNutritionTotal } from '@/lib/diet-nutrition.mjs';
 import type { FoodLayoutMeal, FoodLayoutView } from '@/lib/food-layout-view.mjs';
-import { mealNutritionView } from '@/lib/meal-nutrition-view.mjs';
+import { mealNutritionView, type MealNutritionRow } from '@/lib/meal-nutrition-view.mjs';
 import { foodDisplayAmount } from '@/lib/food-display-amount.mjs';
 import { groupMealRecipeRows, recipeIngredientDisplayName } from '@/lib/meal-recipe-groups-view.mjs';
 import './meal-overview.css';
@@ -16,6 +16,17 @@ function format(value: number, key = '') {
   return new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: !key ? 6 : key === 'kcal' ? 0 : 1 }).format(value);
 }
 const portionText = (value?: number) => value === undefined ? '' : value === .5 ? uiText("Half portion") : value === 1 ? uiText("Whole portion") : format(value) + uiText(" portions");
+function recipeCalories(rows: MealNutritionRow[]) {
+  // The effective rows already reflect portions, substitutions and display moves.
+  let kcal = 0, estimated = false;
+  for (const row of rows) {
+    const total = row.totals.find(entry => entry.key === 'kcal');
+    if (!total || total.partial || total.value === null) return uiText("Calories unknown");
+    kcal += total.value;
+    estimated ||= total.estimated;
+  }
+  return (estimated ? '≈ ' : '') + format(kcal, 'kcal') + uiText(" kcal");
+}
 function Metric({ total, label, energy = false }: { total?: PlanNutritionTotal; label: string; energy?: boolean }) {
   const incomplete = !total || total.value === null || total.partial;
   return <div className={'overview-metric' + (energy ? ' overview-energy' : '')}>
@@ -41,7 +52,7 @@ export function MealOverviewCard({ meal, planStatus, planId, layout, expanded = 
   return <article className={'meal-overview-card panel' + (expanded ? ' is-selected' : '')} aria-label={slots[meal.slot] + uiText(" overview")}>
     <div className="meal-overview-card-heading"><strong>{slots[meal.slot]}</strong><span className={'diet-badge ' + meal.state}>{badge}</span></div>
     <p className="meal-overview-time"><Clock3 size={13}/>{actualOnly ? uiText("Actual: ") + (meal.actualTime || meal.actualTimeText || uiText("Time unreported")) : uiText("Planned: ") + (meal.plannedTime || meal.plannedTimeText || uiText("Flexible time"))}</p>
-    {hasRecipes?<div className="meal-overview-dishes" aria-label={slots[meal.slot]+uiText(" dishes and individual foods")}><ul>{overviewSections.map(section=>section.kind==='recipe'?<li className="meal-overview-recipe" data-recipe-source={section.source} key={'recipe:'+section.id}><details><summary><h3 title={section.name}>{section.name}</h3><span>{'partialRecipe' in section && section.partialRecipe ? uiText("Part of recipe") + " · " : portionText(section.portion) ? portionText(section.portion) + " · " : ""}{section.rows.length}{uiText(" ingredients")}<ChevronDown size={14}/></span></summary><ul aria-label={section.name+uiText(" recipe ingredients")}>{section.rows.map(row=><li key={(row.sourceMealId ? row.sourceMealId+':' : '')+row.origin+':'+row.id}><span>{recipeIngredientDisplayName(section,row)}</span><strong>{foodDisplayAmount(row).text}</strong></li>)}</ul></details></li>:<li className="meal-overview-single" key={section.id}><span>{section.rows[0].name}</span><strong>{foodDisplayAmount(section.rows[0]).text}</strong></li>)}</ul></div>:<>
+    {hasRecipes?<div className="meal-overview-dishes" aria-label={slots[meal.slot]+uiText(" dishes and individual foods")}><ul>{overviewSections.map(section=>section.kind==='recipe'?<li className="meal-overview-recipe" data-recipe-source={section.source} key={'recipe:'+section.id}><details><summary><h3 title={section.name}>{section.name}</h3><span>{'partialRecipe' in section && section.partialRecipe ? uiText("Part of recipe") + " · " : portionText(section.portion) ? portionText(section.portion) + " · " : ""}{section.rows.length}{uiText(" ingredients")}</span><strong>{recipeCalories(section.rows)}<ChevronDown size={14}/></strong></summary><ul aria-label={section.name+uiText(" recipe ingredients")}>{section.rows.map(row=><li key={(row.sourceMealId ? row.sourceMealId+':' : '')+row.origin+':'+row.id}><span>{recipeIngredientDisplayName(section,row)}</span><strong>{foodDisplayAmount(row).text}</strong></li>)}</ul></details></li>:<li className="meal-overview-single" key={section.id}><span>{section.rows[0].name}</span><strong>{foodDisplayAmount(section.rows[0]).text}</strong></li>)}</ul></div>:<>
       <h3 title={title}>{title}</h3>
       <details className="meal-overview-foods"><summary>{uiText("Ingredients and amounts · ")}{foodRows.length}{uiText(" items")}<ChevronDown size={14}/></summary><ul>{foodRows.map(row => <li key={(row.sourceMealId ? row.sourceMealId + ':' : '') + row.origin + ':' + row.id}><span>{row.name}</span><strong>{foodDisplayAmount(row).text}</strong></li>)}</ul></details>
     </>}

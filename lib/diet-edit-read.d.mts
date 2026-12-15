@@ -41,6 +41,7 @@ export type FoodPlanEditMeal = {
   actualEntryIds: string[]; actualEntryCount: number; reportCount: number; actualTime: string | null;
   actualTimeTextPresent: boolean; completionReportedAt: string | null; plannedTime: string | null; plannedTimeTextPresent: boolean;
   plannedItems: { id: string; itemId: string | null; name: string; quantity: number; unit: string; nutrition: EditNutrition;
+    actualOverridesPlan?: true; remainingQuantity?: 0;
     gramsPerUnit: number | null; plannedNutritionOverride: boolean; sourceTextAvailable: boolean }[];
   nutritionTotals: EditNutritionTotal[];
 };
@@ -70,6 +71,7 @@ export type FoodPlanEditContext = FoodPreferencesContext & {
       nutrition: EditNutrition; confirmedAt: string | null; updatedAt: string | null;
       location: string; freshness?: FoodFreshness;
       accountingContext?: ItemAccountingContext; bookQuantity?: number | null;
+      forecast?: import('./menu-stock.mjs').StockForecast;
       accountedByThisPlan: { quantity: number; unit: string; unknownBalance: boolean; shortfallQuantity?: number; baselineMatches: boolean } | null } & PlanningPriorityMetadata)[] };
   quantityMeaning: 'remaining_after_actual_and_legacy_credits'; instructions: string; truncated: boolean; completeForPatch: boolean;
 };

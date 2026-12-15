@@ -25,6 +25,7 @@ export type FeedbackReview = {
   scope?: FeedbackScope; until?: string; itemId?: string;
 };
 export type FeedbackMemory = { feedbackEntries?: FeedbackEntry[]; feedbackRules?: FeedbackRule[] };
+export function hasPlanningDecision(active: FeedbackRule[], change: FeedbackChange): boolean;
 export function recordPlanFeedback(
   state: InventoryState & { planningMemory?: FeedbackMemory },
   plans: NonNullable<InventoryState['plans']>,
@@ -32,7 +33,7 @@ export function recordPlanFeedback(
   at: string
 ): FeedbackMemory | undefined;
 export function readPlanFeedback(memory?: FeedbackMemory, date?: string): {
-  recent: FeedbackEntry[]; suggestions: FeedbackSuggestion[]; active: FeedbackRule[];
+  recent: FeedbackEntry[]; suggestions: FeedbackSuggestion[]; active: FeedbackRule[]; overridden: FeedbackRule[];
 };
 export function reviewPlanFeedback(memory: FeedbackMemory | undefined, review: FeedbackReview, at: string): FeedbackMemory;
 export function clearPurposeFeedback(memory: FeedbackMemory | undefined, itemId: string): FeedbackMemory | undefined;

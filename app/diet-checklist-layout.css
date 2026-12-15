@@ -57,3 +57,8 @@
  .diet-menu-overview{padding:14px 12px}
  .diet-menu-overview .meal-overview{margin-top:15px}
 }
+.diet-policy-settings{margin:10px 0 16px;color:#617953;font-size:12px;line-height:1.6}
+.diet-policy-settings summary{cursor:pointer;padding:10px 2px}
+.diet-policy-settings p{max-width:68ch;margin:0 0 4px}
+.diet-policy-settings .text-button{min-height:42px}
+.diet-prompt textarea{box-sizing:border-box;width:100%;font:inherit;font-size:16px;line-height:1.55;color:#385333;padding:10px;border:1px solid #d6e2ca;border-radius:8px;background:#fffdf9;resize:vertical}

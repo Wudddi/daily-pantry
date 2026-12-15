@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from 'react';
-import { BookOpen, ClipboardCheck, History } from 'lucide-react';
+import { BookOpen, ChevronDown, ClipboardCheck, History } from 'lucide-react';
 import type { DietPlan } from '@/lib/diet-types';
 import type { FoodItem, PlanningMemory } from '@/lib/inventory-types';
 import { unitLabel } from '@/lib/english-display.mjs';
@@ -44,14 +44,24 @@ function changeText(item?: FeedbackItem) {
   return [item.name, item.quantity, unitLabel(item.unit, item.quantity)].join(' ').trim();
 }
 
+function EarlierUse({ onHand, earlierUse, unit }: Pick<MenuIssue, 'onHand' | 'earlierUse' | 'unit'>) {
+  if (onHand == null || earlierUse == null) return null;
+  return <span>{uiText("On hand ")}{onHand} {unitLabel(unit, onHand)}
+    {' · '}{uiText("Earlier meals need ")}{earlierUse} {unitLabel(unit, earlierUse)}</span>;
+}
+
 function ReviewRow({ issue }: { issue: MenuIssue }) {
   const { meal, name, time, nutrient, reason, before, after } = issue;
   const description = [meal, name, time, nutrient && nutrients[nutrient]].filter(Boolean).join(' · ');
   return <li>
     <strong>{description}</strong>
     <span>{messages[issue.code]}{reason && ' · ' + reason}</span>
-    {issue.code === 'shortage' && <span>{uiText("Needed ")}{issue.quantity} {unitLabel(issue.unit, issue.quantity)}
-      {' · '}{uiText("Available ")}{issue.available} {unitLabel(issue.unit, issue.available)}</span>}
+    {issue.code === 'shortage' && <>
+      <EarlierUse {...issue}/>
+      <span>{uiText("Needed ")}{issue.quantity} {unitLabel(issue.unit, issue.quantity)}
+        {' · '}{issue.earlierUse != null ? uiText("Projected available ") : uiText("Available ")}{issue.available} {unitLabel(issue.unit, issue.available)}
+        {' · '}<b>{uiText("Short by ")}{issue.shortfall} {unitLabel(issue.unit, issue.shortfall)}</b></span>
+    </>}
     {before && <span>{changeText(before)}{' → '}{after ? changeText(after) : uiText("Removed")}</span>}
   </li>;
 }
@@ -71,6 +81,15 @@ export function MenuReview({ state, plan }: Pick<Props, 'state' | 'plan'>) {
     </div>
     {!!report.issueCount && <ul>{report.issues.map((issue, i) => <ReviewRow key={i} issue={issue}/>)}</ul>}
     {report.truncated && <p>{uiText("Showing the first 32 items.")}</p>}
+    {report.sharedStock && <details className="menu-review-stock">
+      <summary>{uiText("Also planned for earlier meals")} · {report.sharedStockCount}</summary>
+      <ul>{report.sharedStock.map(row => <li key={row.itemId}>
+        <strong>{row.name}</strong>
+        <EarlierUse {...row}/>
+        <span>{uiText("Projected available ")}{row.available} {unitLabel(row.unit, row.available)}</span>
+      </li>)}</ul>
+      {report.sharedStockCount !== report.sharedStock.length && <p>{uiText("Showing the first 32 items.")}</p>}
+    </details>}
     <p>{uiText("Checks remaining stock, ingredient use, past changes, meal times and missing nutrition. This review does not change your menu or inventory.")}</p>
   </div>;
 }
@@ -84,7 +103,12 @@ export default function MealPlanner({ plan, ...props }: Props) {
     { id: 'library', title: uiText("Familiar meals"), Icon: BookOpen },
     { id: 'review', title: uiText("Menu review"), Icon: ClipboardCheck },
   ];
-  return <section className="meal-planner" aria-label={uiText("Meal planning tools")}>
+  return <details className="meal-planner">
+    <summary>
+      <strong>{uiText("Meal planning tools")}</strong>
+      <span>{count > 0 ? uiText("Suggestions to review") + ' · ' + count : uiText("Feedback · Library · Review")}</span>
+      <ChevronDown size={16} aria-hidden="true"/>
+    </summary>
     <div className="meal-planner-options">
       {panels.map(({ id, title, Icon }) => <button type="button" key={id} aria-expanded={open === id}
         aria-controls={'meal-planner-' + id} onClick={() => setOpen(open === id ? '' : id)}>
@@ -97,5 +121,5 @@ export default function MealPlanner({ plan, ...props }: Props) {
       {open === id && (id === 'feedback' ? <PlanFeedback {...props}/> : id === 'library'
         ? <MealLibrary {...props}/> : <MenuReview plan={plan} state={props.state}/>)}
     </div>)}
-  </section>;
+  </details>;
 }

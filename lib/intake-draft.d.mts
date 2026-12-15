@@ -7,7 +7,7 @@ export type IntakeDraftInput = { id: string; baseFingerprint: string;
   completedMealIds: string[]; updatedAt?: string };
 export type IntakeDraftRow = { lineId: string; sourceMealId?:string; itemId: string | null; name: string; unit: string; plannedQuantity: number | null;
   eatenQuantity: number | null; reportedQuantity: number | null; externalReportedQuantity: number | null;
-  remainingQuantity: number | null; unknown: boolean; canEdit: boolean; issue: string };
+  remainingQuantity: number | null; transferableQuantity?: number; unknown: boolean; canEdit: boolean; issue: string };
 export type IntakeDraftMeal = { id: string; slot: MealSlot; title: string; state: string; completed: boolean; rows: IntakeDraftRow[] };
 export type IntakeDraftDayRow = Pick<IntakeDraftRow, 'itemId' | 'name' | 'unit' | 'plannedQuantity' | 'eatenQuantity' | 'reportedQuantity' | 'remainingQuantity'>;
 export type IntakeDraftView = { planId: string | null; date: string | null; baseFingerprint: string; draftVersion: string | null; draft: IntakeDraftInput | null;

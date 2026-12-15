@@ -7,6 +7,12 @@
 .plan-feedback section + section {
   margin-top: 1.25rem;
 }
+.plan-feedback summary {
+  padding: .65rem 0;
+  font-size: .875rem;
+  color: #52684c;
+  cursor: pointer;
+}
 .plan-feedback h3 {
   font-size: 1rem;
   font-weight: 600;

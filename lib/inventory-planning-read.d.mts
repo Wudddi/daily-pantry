@@ -5,6 +5,7 @@ import type { FoodPreferencesContext } from './food-preferences-context.mjs';
 import type { MealPatternContext } from './meal-pattern-context.mjs';
 import type { ItemAccountingContext } from './inventory-accounting-context.mjs';
 import type { DailyMenuSettlementSummary } from './daily-menu-settlement-context.mjs';
+import type { StockForecast } from './menu-stock.mjs';
 
 export type PlanningInventoryFilters = {
   targetDate?: string;
@@ -21,6 +22,7 @@ export type PlanningItem = Pick<FoodItem, 'id' | 'name' | 'category' | 'quantity
   aliases?: string[];
   storedCategory?: FoodItem['category']; bakingIngredientKind?: string;
   accountingContext?: ItemAccountingContext; bookQuantity?: number | null;
+  forecast?: StockForecast;
   textTruncated: boolean;
 };
 export type PlanningPlanIndex = {
@@ -43,7 +45,7 @@ export type PlanningRoutineReference = {
 };
 export type PlanningInventoryPageBase = {
   schemaVersion: 1; responseFormat: 'compact_inventory_v2'; format: 'food_inventory_brief_v1';
-  revision: number; generatedAt: string; updatedAt: string; lastConfirmedAt: string | null;
+  revision: number; generatedAt: string; updatedAt: string; lastConfirmedAt: string | null; targetDate: string;
   quantityMeaning: 'remaining_after_actual_and_legacy_credits'; quantityExplanation: string;
   items: PlanningItem[];
   indexes: Record<FoodItem['status'], string[]>; indexScope: 'page';
@@ -64,7 +66,7 @@ export type PlanningInventoryFirstPage = PlanningInventoryPageBase & FoodPrefere
   candidateCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['coverage'];
   bakingIngredients: {
     total: number; included: number; truncated: boolean; instructions?: string;
-    items: { id: string; name: string; kind: string; quantity: number | null; unit: Unit; planningIntent?: FoodItem['planningIntent'] }[];
+    items: { id: string; name: string; kind: string; quantity: number | null; unit: Unit; planningIntent?: FoodItem['planningIntent']; forecast?: StockForecast }[];
   };
   recentMenuCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['recentMenuCoverage'];
   dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy;

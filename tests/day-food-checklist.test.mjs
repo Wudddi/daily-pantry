@@ -83,6 +83,18 @@ function mount(mutator,initialState=fixture()){const host=hooks.host(),calls=[];
   return{calls,render:renderActual,get tree(){return tree;},get state(){return state;},find:predicate=>find(tree,predicate),
     click(label){const button=find(tree,node=>node.type==='button'&&(node.props['aria-label']===label||text(node).trim()===label));assert(button,'missing '+label);assert(!button.props.disabled,'disabled '+label);button.props.onClick();renderActual();return pause();}};
 }
+test('record intake and resume draft are directly reachable without checking or writing food',async()=>{
+  for (const pending of [false,true]) {
+    const initial=fixture();
+    if (pending) initial.plans[0].intakeDraft={id:'demo-pending',baseFingerprint:'demo',consumed:[],transfers:[],completedMealIds:[]};
+    const ui=mount(undefined, initial),before=structuredClone(initial);
+    let opened=0;
+    ui.render({onOpenAdvanced:()=>{opened++;}});
+    await ui.click(pending ? 'Review intake draft' : 'Record intake');
+    assert.equal(opened,1);assert.equal(ui.calls.length,0);assert.deepEqual(ui.state,before);
+  }
+});
+
 test('one meal click saves private checks without changing actual intake, completion, supplements or stock',async()=>{
   const ui=mount(),before=structuredClone(ui.state);await ui.click("Check Lunch");await pause();ui.render();
   assert.equal(ui.calls.length,1);assert.equal(ui.calls[0].action,'set_food_personal_check');
@@ -117,9 +129,11 @@ function withDocument(test){return async()=>{const oldDocument=globalThis.docume
   globalThis.window={innerHeight:844,scrollBy(){}};
   try{await test();}finally{globalThis.document=oldDocument;globalThis.window=oldWindow;}
 };}
-test('the more button opens allocation first and can split half of dinner directly into lunch without recording intake',withDocument(async()=>{
+test('the more button separates changing the daily amount from splitting half of dinner into lunch',withDocument(async()=>{
   const ui=mount(),before=structuredClone(ui.state);assert.equal(ui.find(node=>node.type==='input'&&node.props.type==='number'),null);
   await ui.click("Edit Dinner · Rice");
+  assert.ok(ui.find(node=>node.props?.['aria-label']==='Planned amount for this meal'));
+  await ui.click('Move between meals');
   const input=ui.find(node=>node.type==='input'&&node.props['aria-label']==="Amount to move");assert(input);assert.equal(input.props.value,'200');
   const target=ui.find(node=>node.type==='select'&&node.props['aria-label']==="Destination meal");assert(target);
   for(const id of ['breakfast','lunch','snack'])assert(find(target,node=>node.type==='option'&&node.props.value===id),'missing destination '+id);
@@ -139,6 +153,7 @@ test('old Chat actuals remain separate while personal checks and incoming alloca
   await ui.click("Check Breakfast");await pause();ui.render();
   const before=structuredClone(ui.state),actualBefore=structuredClone(ui.state.plans[0].meals[0].actualEntries);
   await ui.click('Edit Snack · Rice');
+  await ui.click('Move between meals');
   const target=ui.find(node=>node.props?.['aria-label']==="Destination meal");assert(find(target,node=>node.type==='option'&&node.props.value==='breakfast'));
   target.props.onChange({target:{value:'breakfast'}});ui.render();await ui.click("Half portion");await ui.click('Move to Breakfast');await pause();ui.render();
   assert.equal(ui.calls.length,2);assert.deepEqual(ui.state.items,before.items);
@@ -156,19 +171,88 @@ test('old Chat actuals remain separate while personal checks and incoming alloca
   assert.deepEqual(applyMutation(ui.state,{action:latest.action,...latest.payload},NOW),after,'replaying the private check cannot change intake or charge incoming food');
 }));
 
-test('reducing a planned portion reallocates its remainder without recording actual intake',withDocument(async()=>{
-  const ui=mount();await ui.click("Edit Lunch · Rice");await ui.click("Meal amount");
+test('reducing a planned portion updates the day and learns the change without transferring or reporting intake',withDocument(async()=>{
+  const ui=mount(),before=structuredClone(ui.state);await ui.click("Edit Lunch · Rice");await ui.click("Change daily amount");
   const input=ui.find(node=>node.props?.['aria-label']==="Planned amount for this meal");assert(input);
-  input.props.onChange({target:{value:'120'}});ui.render();await ui.click("Save planned amount");await pause();ui.render();
-  assert.equal(ui.calls.length,1);assert.equal(ui.calls[0].payload.draft.consumed.length,0);assert.equal(ui.calls[0].payload.draft.transfers[0].quantity,80);
+  input.props.onChange({target:{value:'120'}});ui.render();
+  assert.match(text(ui.tree), /Daily change −80 g · ≈ -80 kcal/);
+  await ui.click("Save planned amount");await pause();ui.render();
+  assert.equal(ui.calls.length,1);assert.equal(ui.calls[0].action,'patch_meal_plan');
+  assert.deepEqual(ui.calls[0].payload.mealPatches,[{id:'lunch',itemPatches:[{id:'lunch-rice',quantity:120}]}]);
+  assert.deepEqual(ui.state.plans[0].meals.filter(m=>m.id!=='lunch'),before.plans[0].meals.filter(m=>m.id!=='lunch'));
+  const amountChange=ui.state.planningMemory.feedbackEntries[0].changes[0];
+  assert.equal(amountChange.kind,'amount');assert.equal(amountChange.before.quantity,200);assert.equal(amountChange.after.quantity,120);
+  assert.equal(planNutritionTotals(ui.state.plans[0])[0].value,planNutritionTotals(before.plans[0])[0].value-80);
   assert.equal(ui.state.plans[0].meals.find(meal=>meal.id==='lunch').plannedItems.find(line=>line.itemId==='rice').quantity,120);
   assert.equal(ui.state.plans[0].meals.flatMap(meal=>meal.actualEntries).length,0);assert.equal(ui.state.items.find(item=>item.id==='rice').quantity,1000);
 }));
+test('a displayed meal edit updates only its source line even when the target contains the same food',withDocument(async()=>{
+  const ui=mount();
+  await dropHeld(ui,holdFood(ui,'lunch','Rice'),'dinner');
+  const before=structuredClone(ui.state);
+  const row=find(mealNode(ui,'dinner'),node=>node.props?.['data-source-meal']==='lunch');
+  await clickNode(ui,find(row,node=>node.props?.className==='food-row-more'));
+  assert.match(text(ui.tree),/Displayed in Dinner · Original meal Lunch/);
+  await ui.click('Half portion');await ui.click('Save planned amount');await pause();ui.render();
+  assert.deepEqual(ui.calls[1].payload.mealPatches,[{id:'lunch',itemPatches:[{id:'lunch-rice',quantity:100}]}]);
+  assert.deepEqual(ui.state.plans[0].meals.find(m=>m.id==='dinner'),before.plans[0].meals.find(m=>m.id==='dinner'));
+  assert.deepEqual(ui.state.items,before.items);
+  assert.deepEqual(ui.state.plans[0].foodLayoutOverrides,before.plans[0].foodLayoutOverrides);
+}));
+test('growing a planned portion works without another source meal, and an unconfirmed retry is idempotent',withDocument(async()=>{
+  const state=fixture();
+  state.plans[0].meals=state.plans[0].meals.filter(m=>m.id==='lunch');
+  const original=structuredClone(state);let count=0;
+  const ui=mount(ctx=>{ctx.state=applyMutation(ctx.state,{action:ctx.action,...ctx.payload},NOW);return ++count>1;},state);
+  await ui.click('Edit Lunch · Rice');
+  ui.find(node=>node.props?.['aria-label']==='Planned amount for this meal').props.onChange({target:{value:'220'}});ui.render();
+  assert.match(text(ui.tree),/Daily change \+20 g · ≈ \+20 kcal/);
+  await ui.click('Save planned amount');await pause();ui.render();
+  await ui.click('Retry same action');await pause();ui.render();
+  assert.deepEqual(ui.calls[0],ui.calls[1]);
+  assert.equal(ui.state.revision,original.revision+1);
+  assert.equal(ui.state.plans[0].meals[0].plannedItems[0].quantity,220);
+  assert.equal(ui.state.planningMemory.feedbackEntries.length,1);assert.deepEqual(ui.state.items,original.items);
+}));
+test('an editable gram quantity on a packaged food preserves the stock unit and frozen weight',withDocument(async()=>{
+  const rice=validateItem({...rawItem('rice'),quantity:4,unit:'袋',gramsPerUnit:200},NOW);
+  const state=applyMutation({schemaVersion:1,revision:0,updatedAt:NOW,items:[rice],plans:[],events:[],operationIds:[],preferences:[]},
+    {action:'save_meal_plan_draft',operationId:'packaged-menu',expectedRevision:0,plan:{id:'demo-pack',date:'2026-10-26',title:'Demo menu',meals:[
+      {id:'lunch',slot:'lunch',title:'Lunch',plannedItems:[{id:'bag',itemId:rice.id,quantity:1}]}]}},NOW);
+  const ui=mount(undefined,state);
+  await ui.click('Edit Lunch · Rice');
+  assert.equal(ui.find(node=>node.props?.['aria-label']==='Planned amount for this meal').props.value,'200');
+  await ui.click('Half portion');
+  assert.match(text(ui.tree),/Daily change −100 g · ≈ -100 kcal/);
+  await ui.click('Save planned amount');await pause();ui.render();
+  const line=ui.state.plans[0].meals[0].plannedItems[0];
+  assert.equal(line.quantity,0.5);assert.equal(line.unit,rice.unit);
+  assert.equal(line.nutritionSnapshot.gramsPerUnit,200);
+  assert.deepEqual(ui.state.items,state.items);
+}));
+
+test('an amount below a partial report cannot be saved and removing only the remainder preserves actuals',withDocument(async()=>{
+  let state=fixture();
+  state=applyMutation(state,{action:'record_meal_intake',operationId:'eaten-before-edit',expectedRevision:state.revision,
+    planId:state.plans[0].id,mealId:'lunch',mode:'append',entries:[{id:'rice-part',itemId:'rice',quantity:80,unit:'g',sourceText:'Demo 80 g so far'}]},NOW);
+  const ui=mount(undefined,state),before=structuredClone(state);
+  await ui.click('Edit Lunch · Rice');
+  const field=ui.find(node=>node.props?.['aria-label']==='Planned amount for this meal');
+  assert.equal(field.props.min,80);field.props.onChange({target:{value:'70'}});ui.render();
+  const save=ui.find(node=>node.type==='button'&&text(node)==='Save planned amount');
+  assert.equal(save.props.disabled,true);save.props.onClick();assert.equal(ui.calls.length,0);
+  await ui.click('Remove remainder');await ui.click('Save planned amount');await pause();ui.render();
+  const lunch=ui.state.plans[0].meals.find(m=>m.id==='lunch');
+  assert.equal(lunch.plannedItems[0].quantity,80);
+  assert.deepEqual(lunch.actualEntries,before.plans[0].meals.find(m=>m.id==='lunch').actualEntries);
+  assert.deepEqual(ui.state.items,before.items);assert.deepEqual(ui.state.plans[0].accountedDebits,before.plans[0].accountedDebits);
+}));
 test('increasing a planned portion takes matching food from the chosen meal with no inventory or factual change',withDocument(async()=>{
-  const ui=mount(),before=structuredClone(ui.state);await ui.click("Edit Lunch · Rice");await ui.click("Meal amount");
-  ui.find(node=>node.props?.['aria-label']==="Planned amount for this meal").props.onChange({target:{value:'300'}});ui.render();
-  ui.find(node=>node.props?.['aria-label']==="Meal for amount adjustment").props.onChange({target:{value:'dinner'}});ui.render();
-  await ui.click("Save planned amount");await pause();ui.render();
+  const ui=mount(),before=structuredClone(ui.state);await ui.click("Edit Lunch · Rice");await ui.click("Move between meals");
+  ui.find(node=>node.props?.['aria-label']==="Destination meal").props.onChange({target:{value:'dinner'}});ui.render();
+  await ui.click("Take from that meal");
+  ui.find(node=>node.props?.['aria-label']==="Amount to move").props.onChange({target:{value:'100'}});ui.render();
+  await ui.click("Move to Lunch");await pause();ui.render();
   assert.equal(ui.calls[0].payload.draft.consumed.length,0);assert.equal(ui.calls[0].payload.draft.transfers[0].fromMealId,'dinner');assert.equal(ui.calls[0].payload.draft.transfers[0].quantity,100);
   assert.equal(ui.state.plans[0].meals.find(meal=>meal.id==='lunch').plannedItems.filter(line=>line.itemId==='rice').reduce((sum,line)=>sum+line.quantity,0),300);
   assert.deepEqual(ui.state.items,before.items);assert.equal(ui.state.plans[0].meals.flatMap(meal=>meal.actualEntries).length,0);
@@ -389,7 +473,7 @@ test('cancelling a held row or dropping outside a meal clears feedback and never
 }));
 
 test('a changed menu cannot be overwritten by an already-open quantity editor',withDocument(async()=>{
-  const ui=mount();await ui.click("Edit Lunch · Rice");await ui.click("Meal amount");
+  const ui=mount();await ui.click("Edit Lunch · Rice");await ui.click("Change daily amount");
   const changed=structuredClone(ui.state.plans[0]);changed.meals.find(meal=>meal.id==='lunch').plannedItems[0].quantity=250;
   ui.render({plan:changed});
   const save=ui.find(node=>node.type==='button'&&text(node)==="Save planned amount");assert.equal(save.props.disabled,true);
@@ -448,6 +532,32 @@ test('actual-only foods remain preserved outside personal reminders while unknow
 });
 
 
+test('actual-only food is movable by tap or drag, has no checkbox and never duplicates calories or a debit',withDocument(async()=>{
+  let state=fixture();
+  state.items.push(validateItem({...rawItem('sauce'),id:'sauce',name:'Spicy sauce',aliases:[]},NOW));
+  state=applyMutation(state,{action:'record_meal_intake',operationId:'extra-report',expectedRevision:state.revision,
+    planId:state.plans[0].id,mealId:'lunch',entries:[{id:'lunch-rice',itemId:'sauce',quantity:15,unit:'g',sourceText:'Demo sauce'}]},NOW);
+  state.plans[0].intakeDraft={id:'demo-draft',baseFingerprint:'demo',consumed:[],transfers:[],completedMealIds:[]};
+  const ui=mount(undefined,state),before=structuredClone(state);
+  const extra = meal => find(mealNode(ui,meal),node=>node.props?.className==='food-extra-trigger');
+  assert.match(text(extra('lunch')), /Spicy sauce15 g/);assert.equal(foodCheckbox(ui,'lunch','Spicy sauce'),null);
+  await clickNode(ui,extra('lunch'));await ui.click('Show in Snack');await pause();ui.render();
+  assert.deepEqual(ui.calls[0].payload.moves,[{sourceKind:'actual',sourceMealId:'lunch',sourceId:'lunch-rice',targetMealId:'snack'}]);
+  assert.equal(extra('lunch'),null);const row=extra('snack');assert(row);
+  let lift;const previous=globalThis.setTimeout,clear=globalThis.clearTimeout,target={setPointerCapture(){},hasPointerCapture:()=>true,releasePointerCapture(){}};
+  globalThis.setTimeout=callback=>(lift=callback,1);globalThis.clearTimeout=()=>{};
+  try{row.props.onPointerDown({button:0,isPrimary:true,pointerId:9,pointerType:'touch',clientX:20,clientY:120,currentTarget:target});lift();ui.render();}
+  finally{globalThis.setTimeout=previous;globalThis.clearTimeout=clear;}
+  await dropHeld(ui,{row,target,pointerId:9},'dinner');
+  assert.equal(extra('snack'),null);assert(extra('dinner'));assert.equal(foodCheckbox(ui,'dinner','Spicy sauce'),null);
+  assert.equal(ui.calls.length,2);assert.deepEqual(ui.calls[1].payload.moves,[{sourceKind:'actual',sourceMealId:'lunch',sourceId:'lunch-rice',targetMealId:'dinner'}]);
+  assert.deepEqual(ui.state.items,before.items);
+  const plan=ui.state.plans[0],original=before.plans[0];
+  for(const key of ['meals','accountedDebits','intakeDraft','personalFoodChecks']) assert.deepEqual(plan[key],original[key]);
+  assert.deepEqual(planNutritionTotals(plan),planNutritionTotals(original));
+  assert.deepEqual(personalFoodChecklistView(plan,state.items).totals,personalFoodChecklistView(original,state.items).totals);
+}));
+
 test('native touch moves prevent scrolling only after a long press and touch end submits the move once',withDocument(async()=>{
   const ui=mount();let prevented=0;
   globalThis.document.dispatchEvent({type:'touchmove',cancelable:true,touches:[{clientX:20,clientY:120}],preventDefault(){prevented++;}});
@@ -473,7 +583,7 @@ test('touch cancellation releases the selected row without changing plans or con
 test('moving all planned food removes its old personal row without creating or erasing actual intake',withDocument(async()=>{
   const ui=mount();await ui.click("Check Lunch · Rice");await pause();ui.render();await ui.click("Uncheck Lunch · Rice");await pause();ui.render();
   const actual=structuredClone(ui.state.plans[0].meals.find(meal=>meal.id==='lunch').actualEntries);
-  await ui.click("Edit Lunch · Rice");const target=ui.find(node=>node.props?.['aria-label']==="Destination meal");target.props.onChange({target:{value:'dinner'}});ui.render();
+  await ui.click("Edit Lunch · Rice");await ui.click('Move between meals');const target=ui.find(node=>node.props?.['aria-label']==="Destination meal");target.props.onChange({target:{value:'dinner'}});ui.render();
   await ui.click("All");await ui.click('Move to Dinner');await pause();ui.render();
   assert.equal(foodCheckbox(ui,'lunch',"Rice"),null,'a zero-plan zero-actual virtual remainder must disappear');
   assert.deepEqual(ui.state.plans[0].meals.find(meal=>meal.id==='lunch').actualEntries,actual);
@@ -525,6 +635,7 @@ test('one ingredient can be personally marked without marking another recipe or 
 test('editing a grouped ingredient transfers only that recipe line, with no stock debit or other recipe change',withDocument(async()=>{
   const ui=mount(undefined,recipeFixture()),before=structuredClone(ui.state);await ui.click("Expand Breakfast · Banana chocolate brownies recipe");
   const more=find(recipeIngredients(ui,'brownie'),node=>node.type==='button'&&node.props['aria-label']==="Edit Breakfast · 0% yogurt");await clickNode(ui,more);
+  await ui.click("Move between meals");
   assert.equal(ui.find(node=>node.props?.['aria-label']==="Amount to move").props.value,'75');await ui.click("Half portion");await ui.click('Move to Lunch');await pause();ui.render();
   const transfers=ui.calls[0].payload.draft.transfers;assert.equal(transfers.length,1);assert.equal(transfers[0].lineId,'yogurt-b');assert.equal(transfers[0].quantity,37.5);
   assert.equal(ui.calls[0].payload.draft.consumed.length,0);assert.deepEqual(ui.state.items,before.items);
@@ -546,6 +657,7 @@ test('an expanded recipe ingredient still supports long-press drag without check
 test('changing only recipe membership cannot retarget an already-open ingredient editor',withDocument(async()=>{
   const ui=mount(undefined,recipeFixture());await ui.click("Expand Breakfast · Banana chocolate brownies recipe");
   await clickNode(ui,find(recipeIngredients(ui,'brownie'),node=>node.type==='button'&&node.props['aria-label']==="Edit Breakfast · 0% yogurt"));
+  await ui.click("Move between meals");
   const updated=structuredClone(ui.state.plans[0]);updated.meals.find(meal=>meal.id==='breakfast').recipeGroups.find(group=>group.id==='brownie').lineIds.push('yogurt-alone');
   ui.render({plan:updated});assert.match(text(ui.tree),/The menu or intake records changed/);
   const save=ui.find(node=>node.type==='button'&&text(node)==='Move to Lunch');assert.equal(save.props.disabled,true);save.props.onClick();await pause();assert.equal(ui.calls.length,0);
@@ -566,5 +678,8 @@ test('the dish more control opens the shared whole-recipe editor without togglin
 });
 test('the collapsed recipe shows its saved serving value, while legacy names never determine servings',()=>{
   const state=recipeFixture();state.plans[0].meals[0].recipeGroups[0].portion=.5;state.plans[0].meals[0].recipeGroups[1].name='旧名字中的半份巴斯克';
-  const ui=mount(undefined,state);assert.match(text(recipeNode(ui,'brownie')),/Half portion · 3 ingredients/);assert.match(text(recipeNode(ui,'basque')),/Whole portion · 2 ingredients/);assert.equal(ui.calls.length,0);
+  const ui=mount(undefined,state);
+  assert.match(text(recipeNode(ui,'brownie')),/Half portion · 3 ingredients · 163 kcal/);
+  assert.match(text(recipeNode(ui,'basque')),/Whole portion · 2 ingredients · 150 kcal/);
+  assert.equal(ui.calls.length,0);
 });

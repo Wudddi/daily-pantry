@@ -40,6 +40,14 @@ test('initial editor exposes all meal selectors and a cumulative input without r
   assert.deepEqual(p, before);
 });
 
+test('a skipped food has no meal remainder but still offers the option to move its unused portion', () => {
+  const lunch = meal('lunch', [food('rice', 100)], { state: 'in_progress', actualEntries: [food('rice', 0, { id: 'skip' })] });
+  const summary = render(plan([lunch, meal('dinner', [food('milk', 25)])]));
+  assert.match(summary, /Meal remainder<\/span><strong>0 g/);
+  assert.match(summary, /<button type="button" class="intake-transfer-button">/);
+  assert.match(summary, /Remaining: 0 g/);
+});
+
 test('a saved partial draft retains the actual comparison, shows the correct remaining portion and has an explicit recording action', () => {
   const p = plan([meal('lunch', [food('rice', 200)]), meal('dinner', [food('rice', 100)])]);
   p.intakeDraft = draft(p, { consumed: [{ mealId: 'lunch', lineId: 'rice', quantity: 80, unit: 'g' }] });
@@ -97,7 +105,8 @@ test('reduction below an existing recorded intake requires the explicit correcti
   p.intakeDraft.consumed[0].correctExistingActuals = true;
   const corrected = render(p);
   assert.match(corrected, /type="checkbox" checked=""[^>]*\/><span>This corrects a previously reported amount/);
-  assert.match(corrected, /Meal remainder<\/span><strong>150 g/);
+  assert.match(corrected, /Meal remainder<\/span><strong>0 g/);
+  assert.match(corrected, /Can move 150 g/);
 });
 
 test('already completed meals retain their completion fact while their cumulative actual quantity remains editable', () => {
