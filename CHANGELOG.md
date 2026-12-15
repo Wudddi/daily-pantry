@@ -4,6 +4,7 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-14
 
+- Long product names and activity notes wrap within the mobile inventory page. Recent activity shows the latest changes first and identifies reviewed food without implying a new withdrawal.
 - The inventory review list compares reported intake with posted credits by date. Confirmed, already-covered records can be closed with evidence without changing quantities or rewriting debits. Replayed reports stay covered, and changed historical facts reopen review.
 - Meal totals now honor explicit skips and corrected quantities. Forecasts for later dates subtract only outstanding earlier meals. Changing a recipe portion and moving part of it to another meal have separate controls.
 - Date-specific requests take precedence over temporary and long-term preferences. Recipe changes caused by insufficient stock are excluded from preference learning, and usable familiar meals rank ahead of unavailable combinations.

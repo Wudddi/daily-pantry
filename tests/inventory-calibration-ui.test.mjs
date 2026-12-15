@@ -10,7 +10,7 @@ import { previewFoodBalanceReconciliation } from '../lib/food-balance-reconcilia
 let source=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
 source=source.replace('import HealthRecords, { LimitedTextarea } from "./health-records";','import React from "react"; const HealthRecords=()=>null; const LimitedTextarea=(props:any)=>React.createElement("textarea",props);');
 source=source.replace('import DietRecords from "./diet-records";','const DietRecords=()=>null;').replace(/import\s+["'][^"']+\.css["'];?/g,'');
-source+='\nexport {FoodRow,CalibrateModal,IntentModal,PlanningIntentFields,foodBalanceCalibrationPayload,FoodReviewCenter};';
+source+='\nexport {FoodRow,CalibrateModal,IntentModal,PlanningIntentFields,foodBalanceCalibrationPayload,FoodReviewCenter,EventList};';
 function compile(react=import.meta.resolve('react')){
  const output=ts.transpileModule(source,{fileName:'inventory-calibration.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  return 'data:text/javascript;base64,'+Buffer.from(output.replace(/(?<=^import[^;\n]*\s)from\s+(["'])([^"']+)\1/gm,(_m,_q,specifier)=>'from '+JSON.stringify(specifier==='react'?react:specifier.startsWith('@/')?new URL('../'+specifier.slice(2),import.meta.url).href:import.meta.resolve(specifier)))).toString('base64');
@@ -66,6 +66,14 @@ export function useMemo(fn){active.cursor++;return fn();}export function useEffe
 const hooks=await import(hooksUrl),Interactive=await import(compile(hooksUrl));
 function find(node,predicate){if(!node||typeof node!=='object')return null;if(!Array.isArray(node)&&predicate(node))return node;for(const child of Array.isArray(node)?node:[node.props?.children]){const result=find(child,predicate);if(result)return result;}return null;}
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?text(node.props?.children):'';
+test('recent activity lists new reviews first without changing the original journal order',()=>{
+ const item=food({quantity:640}),events=[{id:'past',at:AT,action:'upsert',detail:'Original purchase'},
+   {id:'now',at:LATER,action:'acknowledge_food_history',itemId:item.id,detail:'Server audit text'}];
+ const markup=renderToStaticMarkup(React.createElement(Interactive.EventList,{events,items:[item],loading:false}));
+ assert.match(markup,/Review saved. Stock and intake are unchanged/);
+ assert.ok(markup.indexOf('Kensington')>=0&&markup.indexOf('Kensington')<markup.indexOf('Original purchase'));
+ assert.deepEqual(events.map(event=>event.id),['past','now']);
+});
 test('review displays earlier credits and requires fresh evidence before closing',async()=>{
  const state=fixture(),host=hooks.host(),requests=[];
  state.plans[0].accountingIssues[0].itemId='kensington';

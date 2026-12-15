@@ -1,3 +1,8 @@
+.inventory-workspace .bottom-grid > .panel { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.inventory-workspace .recent-event > div { min-width:0; }
+.inventory-workspace .recent-event strong { overflow-wrap:anywhere; }
+.inventory-workspace .recent-event p { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; }
+.history-panel .event-row > div { min-width:0; overflow-wrap:anywhere; }
 .stock-review.panel { margin:0 0 14px; color:#37543a; font-size:14px; padding:0 18px; }
 .stock-review summary { cursor:pointer; padding:14px 0; font-weight:600; line-height:1.6; }
 .stock-review summary b { color:#8a531d; background:#faf0df; padding:3px 7px; border-radius:6px; margin-left:4px; }
