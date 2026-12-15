@@ -1,5 +1,7 @@
 import type { InventoryReconciliationHistoryEntry } from './food-balance-reconciliation.mjs';
 import type { DailyMenuSettlementPolicy } from './daily-menu-policy.mjs';
+export type PlanningMemory = import('./plan-feedback.mjs').FeedbackMemory & { mealChoices?: Record<string, 'favorite' | 'hidden'> };
+import type { PlanningIntent } from './planning-intent.mjs';
 export type Category = 'prepared' | 'vegetable' | 'fruit' | 'nuts' | 'bread' | 'dessert' | 'baking' | 'pickled' | 'spice' | 'dried_goods' | 'condiment' | 'protein' | 'staple' | 'supplement' | 'other';
 export type Unit = 'g' | 'ml' | '袋' | '个' | '片' | '份' | '包' | '罐' | '条' | '粒' | '滴';
 export type NutritionSource = 'label' | 'recipe' | 'estimate' | 'unknown';
@@ -23,6 +25,7 @@ export type FoodItem = {
   quantityBaselineAt?: string;
   quantityBaselineSource?: 'initial' | 'upsert' | 'set_quantity' | 'restock' | 'restore' | 'reconcile_food_inventory';
   freshness?: FoodFreshness;
+  planningIntent?: PlanningIntent | null;
 };
 export type InventoryEvent = { id: string; at: string; kind?: string; action?: string; itemName?: string; itemId?: string; detail: string; freshnessBefore?: FoodFreshness | null; freshnessAfter?: FoodFreshness | null };
 export type PreferenceHistoryEntry = {
@@ -35,7 +38,7 @@ export type PreferenceOperationReceipt = Omit<PreferenceHistoryEntry, 'action' |
 };
 export type PlanLine = { itemId: string; name: string; quantity: number; unit: Unit; unknownQuantity: boolean; baselineToken?: string };
 export type Plan = { id: string; title: string; date: string; notes: string; status: 'reserved' | 'cancelled'; createdAt: string; updatedAt: string; items: PlanLine[] };
-export type InventoryState = { inventoryReconciliationHistory?: InventoryReconciliationHistoryEntry[]; dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy; schemaVersion: 1; revision: number; updatedAt: string; items: FoodItem[]; events: InventoryEvent[]; eventHistory?: InventoryEvent[]; preferences: string[]; preferenceHistory?: PreferenceHistoryEntry[]; preferenceOperationReceipts?: PreferenceOperationReceipt[]; plans?: (Plan | DietPlan)[]; dietHistory?: DietHistoryRecord[] };
+export type InventoryState = { planningMemory?: PlanningMemory; inventoryReconciliationHistory?: InventoryReconciliationHistoryEntry[]; dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy; schemaVersion: 1; revision: number; updatedAt: string; items: FoodItem[]; events: InventoryEvent[]; eventHistory?: InventoryEvent[]; preferences: string[]; preferenceHistory?: PreferenceHistoryEntry[]; preferenceOperationReceipts?: PreferenceOperationReceipt[]; plans?: (Plan | DietPlan)[]; dietHistory?: DietHistoryRecord[] };
 import type { DietPlan } from './diet-types';
 
 

@@ -7,6 +7,7 @@ import type { ItemAccountingContext } from './inventory-accounting-context.mjs';
 import type { DailyMenuSettlementSummary } from './daily-menu-settlement-context.mjs';
 
 export type PlanningInventoryFilters = {
+  targetDate?: string;
   cursor?: string | number;
   limit?: number;
   itemId?: string;
@@ -57,12 +58,13 @@ export type PlanningInventoryPageBase = {
   instructions: string;
 };
 export type PlanningInventoryFirstPage = PlanningInventoryPageBase & FoodPreferencesContext & {
+  planningBrief?: import('./plan-guidance.mjs').PlanningBrief;
   contextIncluded: true; requiresFirstPage: false;
   plans: PlanningPlanIndex[];
   candidateCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['coverage'];
   bakingIngredients: {
     total: number; included: number; truncated: boolean; instructions?: string;
-    items: { id: string; name: string; kind: string; quantity: number | null; unit: Unit }[];
+    items: { id: string; name: string; kind: string; quantity: number | null; unit: Unit; planningIntent?: FoodItem['planningIntent'] }[];
   };
   recentMenuCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['recentMenuCoverage'];
   dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { validateItem, applyMutation } from '../lib/inventory.mjs';
+import { canonicalLocalDate } from '../lib/calendar-date.mjs';
 import { fixture as layoutFixture, ID as layoutPlanId, recipeMoves } from './fixtures/food-layout.mjs';
 
 // Exercise the actual RPC dispatcher and real domain mutation. Only the
@@ -11,8 +12,8 @@ const dataModule = source => 'data:text/javascript;base64,' + Buffer.from(source
 const inventoryUrl = new URL('../lib/inventory.mjs', import.meta.url).href;
 const storeUrl = dataModule(`
   import { applyMutation } from ${JSON.stringify(inventoryUrl)};
-  let state, calls = [];
-  export const reset = value => { state = structuredClone(value); calls = []; };
+  let state, calls = [], now;
+  export const reset = (value, time = '2026-10-27T02:30:00.000Z') => { state = structuredClone(value); calls = []; now = time; };
   export const current = () => state;
   export const mutations = () => calls;
   export function actorFrom(request) {
@@ -23,7 +24,7 @@ const storeUrl = dataModule(`
   export const readInventory = async () => ({ state });
   export const mutateInventory = async (actor, payload) => {
     calls.push({actor, payload:structuredClone(payload)});
-    state = applyMutation(state, payload, '2026-10-27T02:30:00.000Z');
+    state = applyMutation(state, payload, now);
     return { state };
   };
 `);
@@ -161,6 +162,147 @@ function mealFixture(quantity=200) {
   s=applyMutation(s,{action:'save_meal_plan_draft',operationId:'fixture-menu',expectedRevision:s.revision,plan:{id:'auto-day',date:'2026-10-25',title:'测试已保存菜单',meals:[{id:'lunch',slot:'lunch',title:"Lunch",plannedItems:[{id:'food-line',itemId:'food',quantity:60,unit:'g'}]}],supplementDoses:[]}},'2026-10-25T12:00:00Z');
   return s;
 }
+
+async function planningCall(name, args) {
+  const result = await rpc('tools/call', { name, arguments: args });
+  assert.equal(result.isError, false, name + ' ' + JSON.stringify(result.structuredContent).slice(0, 300));
+  return result.structuredContent;
+}
+
+function menuPatch(quantity, operationId, extra = {}) {
+  return {
+    operationId, expectedRevision: store.current().revision, mode: 'draft', planId: 'auto-day',
+    mealPatches: [{ id: 'lunch', itemPatches: [{ id: 'food-line', quantity }] }], ...extra,
+  };
+}
+
+test('MCP advertises read-only menu checks and planning history, with feedback for genuine menu edits', async () => {
+  const { tools } = await rpc('tools/list');
+  const byName = new Map(tools.map(tool => [tool.name, tool]));
+  for (const name of ['check_food_plan', 'read_planning_memory']) assert.equal(byName.get(name).annotations.readOnlyHint, true);
+  for (const name of ['set_meal_choice', 'review_plan_feedback']) {
+    assert.equal(byName.get(name).annotations.readOnlyHint, false);
+    assert.ok(byName.get(name).inputSchema.required.includes('expectedRevision'));
+  }
+  for (const name of ['patch_food_plan', 'save_food_plan_draft', 'revise_food_plan', 'move_recipe_group', 'scale_recipe_group', 'add_food_to_meal']) {
+    assert.deepEqual(byName.get(name).inputSchema.properties.feedback.required, ['reason', 'scope']);
+  }
+  const init = await rpc('initialize');
+  assert.match(init.instructions, /check_food_plan/);
+  assert.match(init.instructions, /planningBrief/);
+});
+
+test('MCP preview does not write and the committed edit reappears in the receipt, inventory brief and focused edit read', async () => {
+  const state = mealFixture();
+  delete state.supplementRoutine;
+  store.reset(state);
+  const date = '2026-10-25';
+  const patch = { planId: 'auto-day', mealPatches: menuPatch(225, 'preview').mealPatches };
+  const preview = await planningCall('check_food_plan', { expectedRevision: state.revision, patch });
+  assert.equal(preview.saved, false);
+  assert.equal(preview.inventoryEffect, 'none');
+  assert.equal(preview.issues.find(row => row.code === 'shortage').quantity, 225);
+  assert.deepEqual(store.current(), state);
+  assert.equal(store.mutations().length, 0);
+  const feedback = { scope: 'lasting', reason: 'Use the smaller serving with lunch.' };
+  const edit = menuPatch(45, 'smaller-serving', { feedback });
+  const receipt = await planningCall('patch_food_plan', edit);
+  assert.equal(receipt.menuReview.upcomingMeals, 1);
+  assert.equal(receipt.menuFeedback.reason, feedback.reason);
+  assert.equal(receipt.menuFeedback.changes[0].before.quantity, 60);
+  assert.equal(receipt.menuFeedback.changes[0].after.quantity, 45);
+  const saved = structuredClone(store.current());
+  assert.deepEqual((await planningCall('patch_food_plan', edit)).menuFeedback, receipt.menuFeedback);
+  const memory = await planningCall('read_planning_memory', { section: 'active', date });
+  assert.equal(memory.entries[0].reason, feedback.reason);
+  assert.equal(memory.total, 1);
+  for (const [name, args] of [
+    ['read_food_inventory', { targetDate: date, limit: 1 }],
+    ['read_food_plan_edit_context', { planId: 'auto-day' }],
+  ]) {
+    const context = await planningCall(name, args);
+    assert.equal(context.planningBrief.date, date);
+    assert.equal(context.planningBrief.active[0].reason, feedback.reason);
+    assert.deepEqual(context.preferences, state.preferences);
+  }
+  const repeated = await planningCall('check_food_plan', {
+    expectedRevision: receipt.revision, patch: { planId: patch.planId, mealPatches: menuPatch(60, 'original').mealPatches },
+  });
+  assert.equal(repeated.issues.find(row => row.code === 'prior_edit').reason, feedback.reason);
+  assert.deepEqual(store.current(), saved);
+  assert.deepEqual(saved.items, state.items);
+});
+
+test('MCP leaves unexplained changes pending until review, enforces revisions and supports forgetting', async () => {
+  store.reset(mealFixture());
+  const date = '2026-10-25';
+  const receipt = await planningCall('patch_food_plan', menuPatch(55, 'observed'));
+  const { entries } = await planningCall('read_planning_memory', { section: 'recentEdits', date });
+  assert.equal(entries[0].scope, 'observation');
+  assert.equal(entries[0].key, receipt.menuFeedback.key);
+  assert.equal((await planningCall('read_planning_memory', { section: 'active', date })).total, 0);
+  const decision = {
+    key: entries[0].key, decision: 'accept', scope: 'purpose', itemId: 'food', wording: 'For a fruit tart.',
+    expectedRevision: receipt.revision, operationId: 'approve-purpose',
+  };
+  const accepted = await planningCall('review_plan_feedback', decision);
+  assert.equal(accepted.rule.reason, decision.wording);
+  assert.equal(accepted.inventoryEffect, 'none');
+  assert.deepEqual(await planningCall('review_plan_feedback', decision), accepted);
+  const uses = await planningCall('read_planning_memory', { section: 'itemUses', date });
+  assert.equal(uses.entries[0].kind, 'reserve');
+  const preview = await planningCall('check_food_plan', { expectedRevision: accepted.revision, planId: 'auto-day' });
+  assert.ok(preview.issues.some(row => row.code === 'reserve' && row.itemId === 'food'));
+  const before = structuredClone(store.current());
+  const stale = await rpc('tools/call', { name: 'review_plan_feedback', arguments: {
+    key: decision.key, decision: 'forget', operationId: 'forget-purpose', expectedRevision: receipt.revision,
+  } });
+  assert.equal(stale.isError, true);
+  assert.equal(stale.structuredContent.status, 409);
+  assert.deepEqual(store.current(), before);
+  const forgotten = await planningCall('review_plan_feedback', {
+    key: decision.key, decision: 'forget', operationId: 'forget-purpose', expectedRevision: accepted.revision,
+  });
+  assert.equal(forgotten.rule, null);
+  assert.equal((await planningCall('read_planning_memory', { section: 'itemUses', date })).total, 0);
+  assert.equal(store.current().items[0].quantity, 200);
+});
+
+test('MCP offers actual combinations and respects favorites, hidden dishes and later restoration', async () => {
+  const state = mealFixture();
+  const now = new Date();
+  const date = canonicalLocalDate(now);
+  const plan = state.plans.find(row => row.id === 'auto-day');
+  plan.date = date;
+  const lunch = plan.meals[0];
+  state.items.push(validateItem({ id: 'bread', name: 'Bread', unit: 'g', category: 'bread', quantity: 150 }, NOW));
+  lunch.plannedItems.push({ id: 'bread-line', itemId: 'bread', quantity: 20, unit: 'g' });
+  lunch.state = 'completed';
+  lunch.actualEntries = lunch.plannedItems.map(line => ({ ...line, name: line.itemId }));
+  store.reset(state, now.toISOString());
+  const library = () => planningCall('read_planning_memory', { section: 'familiarMeals', date });
+  const { entries } = await library();
+  assert.equal(entries.length, 1);
+  const { key } = entries[0];
+  for (const choice of ['favorite', 'hidden', 'default']) {
+    const command = { operationId: 'mark-' + choice, expectedRevision: store.current().revision, key, choice };
+    const receipt = await planningCall('set_meal_choice', command);
+    assert.equal(receipt.choice, choice);
+    assert.equal(receipt.inventoryEffect, 'none');
+    assert.deepEqual(await planningCall('set_meal_choice', command), receipt);
+    const updated = await library();
+    if (choice === 'hidden') {
+      assert.equal(updated.total, 0);
+      const hidden = await planningCall('read_planning_memory', { section: 'hiddenMeals', date });
+      assert.deepEqual(hidden.entries.map(row => row.key), [key]);
+      const inventory = await planningCall('read_food_inventory', { targetDate: date });
+      assert.equal(inventory.mealPatternReferences.recentCompletedMealReferences.length, 0);
+    }
+    else assert.equal(updated.entries[0].choice, choice === 'favorite' ? choice : null);
+  }
+  assert.deepEqual(store.current().items, state.items);
+  assert.deepEqual(store.current().plans, state.plans);
+});
 test('the scheduled MCP writer honors actor policy, dry-run and repeated daily processing without using personal marks',async()=>{
   const s=mealFixture();s.dailyMenuSettlementPolicy={version:1,enabled:true,timeZone:'America/Toronto',startsOn:'2026-10-25',updatedAt:NOW,sourceText:'明确开启自动结算'};
   s.plans.find(p=>p.id==='auto-day').personalFoodChecks={version:1,checks:[{mealId:'lunch',lineId:'food-line',checked:false,updatedAt:NOW}],updatedAt:NOW};store.reset(s);

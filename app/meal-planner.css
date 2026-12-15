@@ -1,0 +1,28 @@
+.meal-planner { min-width: 0; color: #38593c; }
+.meal-planner-options { display: flex; flex-wrap: wrap; gap: .3rem; }
+.meal-planner-options button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  min-height: 40px; padding: .35rem .8rem; border-radius: .65rem; font-size: .93rem;
+  color: #456148; background: transparent; border: 1px solid transparent;
+}
+.meal-planner-options button:hover { background: #edf2e7; }
+.meal-planner-options button[aria-expanded=true] { background: #e9f1df; color: #2c5036; border-color: #d7e4cc; }
+.meal-planner-options button span { background: #386345; color: white; padding: .05rem .4rem; border-radius: 1rem; font-size: .8rem; }
+.meal-planner-panel { margin-top: .5rem; padding: clamp(.9rem, 2.2vw, 1.6rem); overflow-wrap: anywhere; }
+.meal-planner-panel[hidden] { display: none; }
+.meal-planner-panel > p, .menu-review p { font-size: .94rem; color: #536854; line-height: 1.6; margin: 0; }
+.menu-review-heading, .menu-review-heading label { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.menu-review-heading { justify-content: space-between; margin-bottom: .75rem; }
+.menu-review-heading label { color: #52674e; font-size: .9rem; }
+.menu-review-heading input { border: 1px solid #d7e4cc; border-radius: .5rem; background: #fff; padding: .4rem; min-height: 40px; }
+.menu-review ul { margin: 0 0 .7rem; padding: 0; list-style: none; }
+.menu-review li { display: grid; gap: .2rem; padding: .65rem 0; border-top: 1px solid #e0e8da; }
+.menu-review li span { font-size: .93rem; color: #77522b; }
+@media (max-width: 620px) {
+  .meal-planner-options { gap: .1rem; }
+  .meal-planner-options button { padding: .35rem .25rem; gap: .22rem; font-size: .85rem; flex: 1; min-height: 44px; }
+  .meal-planner-options button svg { flex-shrink: 0; }
+}
+@media (max-width: 380px) {
+  .meal-planner-options button svg { display: none; }
+}

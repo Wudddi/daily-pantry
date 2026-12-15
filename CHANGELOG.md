@@ -2,6 +2,13 @@
 
 This log records application changes. Private inventory, health records and audit events are not release notes and are not published here.
 
+## 2026-12-14
+
+- Daily Meals now shows recent menu changes, familiar meals and a menu check. The library uses reported meals from the past 90 days, retains dish portions and distinguishes favorites from hidden combinations.
+- Each saved food, recipe portion or time adjustment records a before-and-after comparison. Repeat changes across separate dates can become reviewable suggestions. Pantry shortages, checkmarks, display moves and intake reports do not establish preferences. Users can accept, dismiss or forget feedback.
+- Chat can read date-specific planning guidance and store an explicit reason with an edit for one day, a temporary period, ongoing use or a specific ingredient. Inventory items can be set aside for a dish, prioritized, marked for preparation, paused or limited to explicit requests.
+- A read-only draft check compares remaining quantities with stock and earlier debits, flags conflicting food uses and previous changes, and checks meal spacing, missing nutrition and optional training times and nutrition ranges. Saving a draft still leaves balances untouched.
+
 ## 2026-12-08
 
 - Recognize yellow sugar and plain gelatine labelled with the flavour after the product name.

@@ -27,6 +27,7 @@ async function componentUrl(relative) {
 const { default: DietRecords, DailyMealProgress, ActualSupplementReceipts } = await import(await componentUrl('diet-records.tsx'));
 const { default: SupplementChecklist } = await import(await componentUrl('supplement-checklist.tsx'));
 const { MealOverviewCard } = await import(await componentUrl('meal-overview.tsx'));
+const { MenuReview } = await import(await componentUrl('meal-planner.tsx'));
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const nutrition = { basisAmount: 100, basisUnit: 'g', kcal: 100, protein: 10, carbs: 12, fat: 2, source: 'estimate', sourceText: '已保存估算', sourceNote: '' };
 function food(id, name = id, quantity = 100, unit = 'g') { return { id, itemId: id, name, quantity, unit, sourceText: '', nutritionSnapshot: { name, unit, gramsPerUnit: null, nutrition, ingredients: '', supplementFacts: '' } }; }
@@ -35,6 +36,27 @@ function dose(patch = {}) { return { id: 'creatine-am', itemId: 'creatine', plan
 function plan(patch = {}) { return { id: 'daily-food-' + today(), format: 'meals_v1', date: today(), title: '完整四餐菜单', timeZone: 'America/Toronto', status: 'draft', notes: '', meals: ['breakfast', 'lunch', 'snack', 'dinner'].map(id => meal(id)), supplementDoses: [dose()], items: [], accountedDebits: [], allocationAdjustments: {}, accountingIssues: [], inventoryAccounting: 'settled', intakeBasis: 'none', createdAt: '2026-10-21T21:00:00Z', updatedAt: '2026-10-22T12:48:00Z', ...patch }; }
 function renderDay(p) { return renderToStaticMarkup(React.createElement(DietRecords, { state: { revision: 294, items: [], plans: [p], dietHistory: [] }, loading: false, saving: false, error: '', refresh: async () => {}, mutate: async () => { throw new Error('render must never write'); }, dispatchCheck: async () => { throw new Error('render must never check'); } })); }
 const actual = (id, name, quantity, unit = 'g') => ({ ...food(id, name, quantity, unit), quantitySource: 'reported', reportedAt: '2026-10-22T12:48:00Z', correctionHistory: [] });
+
+test('meal planning tools stay compact until opened and the menu check uses the remaining quantities', () => {
+  const p = plan({ meals: [meal('breakfast')], supplementDoses: [] });
+  const html = renderDay(p);
+  for (const id of ['feedback', 'library', 'review']) {
+    assert.ok(html.includes('aria-controls="meal-planner-' + id + '"'));
+    assert.ok(html.includes('id="meal-planner-' + id + '"'));
+  }
+  assert.ok(!html.includes('Training time (optional)'));
+  const state = { items: [{ id: 'breakfast-food', name: 'Oats', unit: 'g', status: 'available', quantity: 30,
+    planningIntent: { kind: 'reserve', note: 'For cookies' } }], plans: [p] };
+  const original = structuredClone(state);
+  const render = plan => renderToStaticMarkup(React.createElement(MenuReview, { state, plan }));
+  assert.match(render(null), /Save a menu for this date/);
+  const report = render(p);
+  assert.match(report, /For cookies/);
+  assert.match(report, /Not enough for the remaining meals/);
+  assert.match(report, /Needed 100 g/);
+  assert.match(report, /Available 30 g/);
+  assert.deepEqual(state, original);
+});
 
 test('a saved four-meal draft is visible immediately without an adoption or confirmation gate', () => {
   const html = renderDay(plan());

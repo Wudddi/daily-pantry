@@ -45,6 +45,7 @@ export type FoodPlanEditMeal = {
   nutritionTotals: EditNutritionTotal[];
 };
 export type FoodPlanEditContext = FoodPreferencesContext & {
+  planningBrief?: import('./plan-guidance.mjs').PlanningBrief;
   revision: number; dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy;
   contextCharBudget: number; preferencesJsonCharacters: number; preferencesContextJsonCharacters: number; charBudget: number;
   plan: { id: string; date: string; title: string; status: string; hasDraft: boolean; editBase: 'draft' | 'active';
