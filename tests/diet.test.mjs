@@ -165,3 +165,53 @@ test('correcting an untracked actual food preserves its nutrition only when both
     const actual = after.plans[0].meals[0].actualEntries[0]; assert.equal(actual.nutritionSnapshot, null); assert.equal(actual.correctionHistory.at(-1).nutritionSnapshot.nutrition.kcal, 70); assert.deepEqual(after.items, initial.items);
   }
 });
+
+test('a full replacement restores the unused day under its existing ID with no debit', () => {
+  for (const date of ['2026-10-17', '2026-10-18']) {
+    const original = { ...plan(), date };
+    const closed = apply(ready(original), { action: 'cancel_meal_plan', planId: 'day', confirmed: true });
+    const before = structuredClone(closed);
+    const replacement = { ...original, meals: [meal('lunch', 1), meal('dinner', 4)] };
+    const save = { action: 'save_meal_plan_draft', plan: replacement };
+    const restored = apply(closed, save);
+    assert.deepEqual(closed, before);
+    assert.deepEqual(restored.items, closed.items);
+    assert.equal(restored.plans.length, 1);
+    const [day] = restored.plans;
+    assert.equal(day.id, 'day');
+    assert.equal(day.status, 'draft');
+    assert.equal(day.createdAt, closed.plans[0].createdAt);
+    assert.deepEqual(day.accountedDebits, []);
+    assert.equal(day.meals[0].planRevisionHistory.at(-1).previous.plannedItems[0].quantity, 2);
+    for (const part of [...day.meals, ...day.supplementDoses]) {
+      assert.equal(part.state, 'reserved');
+      assert.deepEqual(part.actualEntries, []);
+    }
+    assert.equal(apply(restored, save), restored);
+    const eaten = apply(restored, { action: 'record_meal_intake', planId: 'day', mealId: 'lunch', mode: 'complete', matchesPlannedFood: true });
+    assert.equal(quantity(eaten), 9);
+    assert.equal(quantity(eaten, 'fish'), 10);
+    assert.equal(apply(closed, { ...save, plan: original }).plans[0].status, 'draft');
+    assert.throws(() => apply(closed, { ...save, plan: { ...replacement, id: 'duplicate' } }), { code: 'DAY_PLAN_CONFLICT' });
+  }
+});
+
+test('a replacement cannot reopen past, used, disputed, or settled days', () => {
+  const closed = apply(ready(), { action: 'cancel_meal_plan', planId: 'day', confirmed: true });
+  const save = { action: 'save_meal_plan_draft', plan: plan() };
+  assert.throws(() => applyDietAction(closed, save, '2026-10-18T04:00:00Z'), { code: 'PLAN_CLOSED' });
+  assert.throws(() => apply(closed, { ...save, plan: { ...plan(), date: '2026-10-19' } }), { code: 'PLAN_CLOSED' });
+  assert.throws(() => apply(closed, { ...save, plan: { ...plan(), meals: [] } }), { code: 'PLAN_CLOSED' });
+  for (const change of [
+    { status: 'closed_with_actuals' }, { dailySettlement: {} }, { intakeDraft: {} },
+    { legacyReservations: {} }, { inventoryAccounting: 'pending_reconciliation' },
+    { accountedDebits: [{ itemId: 'a', quantity: 1 }] }, { accountingIssues: [{}] },
+    { meals: [{ ...closed.plans[0].meals[0], reportHistory: [{}] }] },
+    { supplementDoses: [{ ...closed.plans[0].supplementDoses[0], actualEntries: [entry('taken', 1, 'fish')] }] },
+  ]) {
+    const protectedDay = { ...closed, plans: [{ ...closed.plans[0], ...change }] };
+    const before = structuredClone(protectedDay);
+    assert.throws(() => apply(protectedDay, save), { code: 'PLAN_CLOSED' });
+    assert.deepEqual(protectedDay, before);
+  }
+});

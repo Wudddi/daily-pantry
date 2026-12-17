@@ -2,6 +2,10 @@
 
 This log records application changes. Private inventory, health records and audit events are not release notes and are not published here.
 
+## 2026-12-16
+
+- A full menu save can restore an unused cancellation for today or a future date in Toronto under its original ID. Actual intake, supplement reports, historical days, pending drafts and stock settlements stay protected. Restoration changes no inventory.
+
 ## 2026-12-14
 
 - Confirm checked portions or a whole meal from the checklist. The preview shows additional intake separately from stock movement. A check alone still changes no stock. Partial reports, unsaved edits and corrections stay in the same view.

@@ -1533,6 +1533,7 @@
   "The supplement routine is unchanged.": "通用补给时间表未改变。",
   "The supplement routine was saved. Previous intake was not copied; inventory was not reserved or deducted.": "已保存通用补给时间表，未复制已服记录、未预留或扣减库存。",
   "Legacy flat plans cannot be inferred as structured meals. Use a new plan ID.": "旧平铺计划不能猜测迁移为餐次；请用新计划ID。",
+  "The unused cancelled menu was restored as a draft. No stock changed.": "已恢复未执行的已取消菜单，保存为草稿。库存未变。",
   "A closed plan cannot be reopened.": "已关闭计划不能再次启用。",
   "A record already exists for this day. Reuse the original plan ID ": "同一天已有记录，请复用原计划ID ",
   " to save the menu instead of creating another account.": " 保存菜单，不要重复建账。",
