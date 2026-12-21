@@ -67,6 +67,12 @@ async function mount(t, {denyClipboard = false, conflict = false, auth = false} 
     },
     paste(text){ find(tree,el=>el.type==='textarea').props.ref.current={value:text}; },
     edit(label,value){ activity(label).props.onChange({target:{value}}); render(); },
+    classify(label,value){
+      const field=find(tree,el=>el.type==='label' && el.key===label);
+      assert.ok(field,'Missing sleep choice');
+      find(field,el=>el.type==='select').props.onChange({target:{value}});
+      render();
+    },
   };
 }
 
@@ -108,6 +114,83 @@ test('the clipboard is read on demand and only confirmed daily aggregates reach 
 
 const activityText='DP3|2025-12-05T15:00:00Z\n|energy\n2025-12-05T05:00:00Z\n|\n123\n|END';
 const energyLabel='2025-12-05 Active energy (kcal)', exerciseLabel='2025-12-05 Exercise minutes';
+const stageRows='|sleep\n2025-12-05T06:00:00Z\n|\n2025-12-05T08:00:00Z\n|\nTest stage\n|END';
+const mixedSleep=activityText.replace('|END',stageRows);
+const onlySleep='DP3|2025-12-05T15:00:00Z\n'+stageRows;
+
+test('an unknown stage skips all sleep, preserves saved values and sends no raw data or classification', async t=>{
+  const panel=await mount(t);
+  panel.clipboard=raw({...sample,capturedAt:'2025-12-05T12:00:00Z'});
+  await panel.click('Paste and preview');
+  await panel.click('Confirm import');
+  panel.clipboard=mixedSleep;
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/All sleep is skipped/);
+  assert.match(panel.text,/Nothing is sent until you confirm/);
+  assert.match(panel.text,/Kept from /);
+  assert.match(panel.text,/Test stage/);
+  assert.equal(panel.requests.length,2);
+  await panel.click('Confirm import');
+  const body=panel.requests[2].body;
+  assert.equal(JSON.parse(body).snapshots[0].activeKcal,123);
+  assert.doesNotMatch(body,/sleepMinutes|Test stage|06:00|08:00|DP3|decision/);
+  assert.match(panel.text,/7<small> h<\/small> 5<small> min<\/small>/);
+  assert.doesNotMatch(panel.text,/Test stage/);
+});
+
+test('a sleep-only paste requires explicit local choices and never carries choices to another import',async t=>{
+  const panel=await mount(t);
+  panel.clipboard=onlySleep;
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/no other readings to import/);
+  assert.doesNotMatch(panel.text,/already saved/);
+  assert.ok(!panel.button('Confirm import'));
+  panel.classify('Test stage','exclude');
+  assert.match(panel.text,/No sleep duration to import/);
+  assert.ok(!panel.button('Confirm import'));
+  panel.classify('Test stage','asleep');
+  assert.match(panel.text,/2<small> h<\/small>/);
+  await panel.click('Cancel');
+  assert.doesNotMatch(panel.text,/Test stage/);
+  await panel.click('Paste and preview');
+  assert.ok(!panel.button('Confirm import'));
+  panel.classify('Test stage','asleep');
+  assert.equal(panel.requests.length,1);
+  await panel.click('Confirm import');
+  assert.equal(JSON.parse(panel.requests[1].body).snapshots[0].sleepMinutes,120);
+  assert.doesNotMatch(panel.requests[1].body,/Test stage|asleep|exclude|decisions|DP3/);
+});
+
+test('sleep reclassification preserves corrections and validation through a health revision conflict',async t=>{
+  const panel=await mount(t,{conflict:true});
+  panel.clipboard=mixedSleep;
+  await panel.click('Paste and preview');
+  panel.edit(energyLabel,'-2');
+  panel.classify('Test stage','asleep');
+  assert.ok(panel.button('Confirm import').props.disabled);
+  panel.edit(energyLabel,'86.5');
+  panel.classify('Test stage','');
+  assert.match(panel.text,/All sleep is skipped/);
+  panel.classify('Test stage','asleep');
+  await panel.click('Confirm import');
+  await panel.click('Refresh and review');
+  assert.match(panel.text,/Sleep recalculated/);
+  assert.equal(panel.activity(energyLabel).props.value,'86.5');
+  await panel.click('Confirm import');
+  const row=JSON.parse(panel.requests[3].body).snapshots[0];
+  assert.equal(row.sleepMinutes,120);
+  assert.equal(row.activeKcal,86.5);
+});
+
+test('unsafe stage strings are hidden and never included in the upload',async t=>{
+  const panel=await mount(t);
+  panel.clipboard=mixedSleep.replace('Test stage','<unsafe-stage>');
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/Check the stage names/);
+  assert.doesNotMatch(panel.text,/unsafe-stage|<select/);
+  await panel.click('Confirm import');
+  assert.doesNotMatch(panel.requests[1].body,/unsafe-stage|sleepMinutes/);
+});
 
 test('DP3 activity is optional, guarded when blank or invalid, and saved only after reviewing the adjusted totals',async t=>{
   const panel=await mount(t,{conflict:true});

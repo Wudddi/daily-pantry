@@ -12,6 +12,7 @@ The shortcut contains no account identifier, token or built-in destination. The 
 - Overlapping steps are estimated, preferring Watch readings and then iPhone readings. Non-overlapping intervals still contribute.
 - Versions 3 and 4 request daily totals for active energy and exercise minutes from Shortcuts. Totals may differ from Health when sources overlap. Compare them with Health, then use **Check or adjust activity** to change or skip a value before confirming. Each imported day must retain at least one reading.
 - Sleep includes overlapping asleep stages only once and excludes in-bed and awake samples. Stages separated by up to 90 minutes share a wake date. The earlier night's value is omitted when the rolling query may have missed its start.
+- If a sleep stage cannot be identified, the preview skips sleep for the entire import to prevent an incomplete night from replacing a saved reading. Other metrics remain available. You can classify a short, unfamiliar label on the device for that import only. Resolve all labels to recompute sleep. If unsure, leave them undecided. Raw labels and choices are kept out of the save request.
 - Exercise minutes cannot identify workouts or reconstruct sets. Keep detailed training records separately. Workout calories can already be included in active energy.
 - A new snapshot replaces fields for its date. A missing reading retains its prior value and original capture time. A repeated submission cannot add a second copy. No food or supplement records change.
 

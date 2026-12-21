@@ -95,6 +95,35 @@
   font-variant-numeric: tabular-nums;
 }
 .apple-health .ah-review .ah-activity-error { color: #90501d; }
+.ah-sleep {
+  margin: 12px 0;
+  padding: 12px 14px;
+  font-size: 14px;
+  background: #f9f8ef;
+  border-left: 3px solid #baa669;
+  border-radius: 6px;
+}
+.ah-sleep summary, .ah-sleep label {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 44px;
+  margin-top: 6px;
+}
+.ah-sleep summary { cursor: pointer; color: var(--health-ink); font-weight: 600; list-style: none; }
+.ah-sleep summary::-webkit-details-marker { display: none; }
+.ah-sleep details[open] summary svg { transform: rotate(180deg); }
+.ah-sleep label { flex-wrap: wrap; justify-content: space-between; padding-top: 8px; }
+.ah-sleep label bdi { font-weight: 600; }
+.apple-health .ah-sleep select {
+  font-size: 16px;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid #c7d6c2;
+  background-color: white;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
 .ah-review footer { justify-content: flex-end; margin-top: 18px; }
 .ah-history header > div { display: inline-flex; align-items: center; gap: 10px; }
 .ah-history button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--health-border); border-radius: 9px; }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { parseAppleHealth } from '../lib/apple-health-input.mjs';
+import { parseAppleHealth, parseAppleHealthImport } from '../lib/apple-health-input.mjs';
 import { applyHealthMutation } from '../lib/health.mjs';
 import templates from '../lib/apple-shortcut.json' with { type: 'json' };
 
@@ -16,6 +16,77 @@ const batch = (kind, ...columns) => '|' + kind + '|' + columns[0].length + '\n'
 
 const v3 = (...blocks) => ['DP3|' + at, ...blocks, '|END'].join('\n');
 const columns = (kind, ...lists) => '|' + kind + '\n' + lists.map(list=>list.join('\n')).join('\n|\n');
+
+test('v4 reads Simplified Chinese sleep stages overnight and excludes time awake or in bed', () => {
+  const f = hour => '2025-06-21T0' + hour + ':00:00-04:00';
+  const before = '2025-06-20T23:00:00-04:00';
+  const result = parseAppleHealthImport(v3(columns('sleep',
+    [before,before,f(1),f(2),f(3),f(4),f(5)], [f(8),f(1),f(2),f(3),f(4),f(6),f(7)],
+    ['在床上时间','核心睡眠','深度睡眠','清醒','快速动眼睡眠','核心睡眠','快速动眼睡眠']),
+    columns('energy',[f(0)],['115'])));
+  assert.deepEqual(result, {unrecognizedSleep:[], snapshots:[{date:'2025-06-21',
+    capturedAt:'2025-06-21T19:00:00.000Z',activeKcal:115,sleepMinutes:420}]});
+});
+
+test('recognized sleep aliases use full labels and keep awake codes and in-bed intervals out', () => {
+  const stage = value=>recording('sleep','03:00','03:30',value,'');
+  for (const value of ['快速眼动睡眠','快速動眼期','快速眼動期','已入睡（快速动眼睡眠）','睡眠：核心睡眠',
+    '深層睡眠','REM Sleep','Asleep (REM)','Asleep - Unspecified','HKCategoryValueSleepAnalysisAsleepDeep',
+    'HKCategoryValueSleepAnalysis.asleepCore','1','3','4.0','5']) {
+    assert.equal(read(stage(value))[0].sleepMinutes,30,value);
+  }
+  for (const value of ['清醒時間','臥床時間','躺在床上','在床上时间','HKCategoryValueSleepAnalysisInBed',
+    'HKCategoryValueSleepAnalysisAwake','Time in Bed','0','2.0']) {
+    assert.equal(read(stage(value),recording('weight','04:00','04:00','71','kg'))[0].sleepMinutes,undefined,value);
+  }
+});
+
+test('unclassified sleep never saves a partial night or erases a prior reading in any supported format', () => {
+  const first='2025-06-21T05:00:00Z', middle='2025-06-21T06:00:00Z', end='2025-06-21T07:00:00Z';
+  const stages=[[first,middle],[middle,end],['Core','Test stage']];
+  const raw = v3(columns('weight',[end],['71']),columns('sleep',...stages));
+  const store = {schemaVersion:1,revision:0,measurements:[],sessions:[],events:[]};
+  const apply=(state,snapshots)=>applyHealthMutation(state,{action:'import_apple_health',
+    expectedRevision:state.revision,operationId:'unknown-sleep-'+state.revision,snapshots});
+  const prior=apply(store,[{date:'2025-06-21',capturedAt:'2025-06-21T15:00:00Z',sleepMinutes:496}]);
+  for (const text of [raw, bulk(batch('weight',[end],['71']),batch('sleep',...stages)),
+    ['DP1|'+at,recording('weight','03:00','03:00','71','kg'),recording('sleep','01:00','02:00','Core',''),
+      recording('sleep','02:00','03:00','Test stage','')].join('\n')]) {
+    const {snapshots,unrecognizedSleep}=parseAppleHealthImport(text);
+    assert.deepEqual(unrecognizedSleep,['Test stage']);
+    assert.equal(snapshots.length,1);
+    assert.equal(Object.hasOwn(snapshots[0],'sleepMinutes'),false);
+    const saved=apply(prior,snapshots);
+    assert.equal(saved.appleHealth[0].sleepMinutes,496);
+    assert.equal(saved.appleHealth[0].earlierAsOf.sleepMinutes,'2025-06-21T15:00:00.000Z');
+    assert.equal(saved.appleHealth[0].weightKg,71);
+    assert.doesNotMatch(JSON.stringify(saved),/Test stage/);
+    assert.throws(()=>parseAppleHealth(text),/stage/);
+  }
+  const confirm = decision=>parseAppleHealthImport(raw,new Map([['Test stage',decision]]));
+  assert.equal(confirm(true).snapshots[0].sleepMinutes,120);
+  assert.equal(confirm(false).snapshots[0].sleepMinutes,60);
+  assert.deepEqual(parseAppleHealthImport(raw).unrecognizedSleep,['Test stage']);
+});
+
+test('sleep-only review waits for all choices and protects against unsafe or excessive labels',()=>{
+  const f='2025-06-21T05:00:00Z', t='2025-06-21T06:00:00Z';
+  const incoming=labels=>v3(columns('sleep',labels.map(()=>f),labels.map(()=>t),labels));
+  const raw=incoming(['Test stage','Test stage','Not asleep']);
+  const decisions=new Map([['Test stage',true]]);
+  assert.deepEqual(parseAppleHealthImport(raw,decisions),{snapshots:[],unrecognizedSleep:['Not asleep']});
+  decisions.set('Not asleep',false);
+  assert.equal(parseAppleHealthImport(raw,decisions).snapshots[0].sleepMinutes,60);
+  decisions.set('Test stage',false);
+  assert.deepEqual(parseAppleHealthImport(raw,decisions),{snapshots:[],unrecognizedSleep:[]});
+  for(const label of ['<img>','a'.repeat(120),'a@b.com','\u202ePrivate','https://example.invalid','-1']) {
+    assert.deepEqual(parseAppleHealthImport(incoming([label]),new Map([['',true],[label,true]])),{snapshots:[],unrecognizedSleep:['']});
+  }
+  assert.deepEqual(parseAppleHealthImport(incoming(['a','b','c','d','e','f','g'])).unrecognizedSleep,['a','b','c','d','e','']);
+  assert.throws(()=>parseAppleHealthImport(raw.replace('|END','')),/incomplete/);
+  assert.throws(()=>parseAppleHealthImport(raw.replace(f,'broken')),/time zone/);
+  assert.throws(()=>parseAppleHealthImport('[]'));
+});
 
 test('v3 uses each daily activity total once, retaining time-based overlap handling for steps', () => {
   const day='2025-06-21T04:00:00Z', prior='2025-06-20T04:00:00Z', previous='2025-06-19T04:00:00Z';

@@ -6,7 +6,7 @@ import {
   FileText, Flame, Footprints, Loader2, Moon, RefreshCw, Scale, Smartphone,
 } from "lucide-react";
 import { previewAppleHealth, validateAppleHealthStore } from "@/lib/apple-health.mjs";
-import { parseAppleHealth } from "@/lib/apple-health-input.mjs";
+import { parseAppleHealthImport } from "@/lib/apple-health-input.mjs";
 import type { AppleHealthDay, AppleHealthMetrics, AppleHealthSnapshot, HealthResponse, HealthState } from "@/lib/health-types";
 import { uiLocale, uiText } from "@/lib/ui-language.mjs";
 import "./health.css";
@@ -98,8 +98,26 @@ function initialActivity(snapshots: AppleHealthSnapshot[]) {
   return inputs;
 }
 
+function applyActivity(row: AppleHealthSnapshot, inputs: ActivityInputs[string]) {
+  const next = { ...row };
+  for (const { key } of activityFields) {
+    const input = inputs[key]?.trim();
+    if (input === undefined) continue;
+    if (!input) { delete next[key]; continue; }
+    if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(input)) throw new Error("Enter a nonnegative number or leave the field blank.");
+    next[key] = Number(input.replace(",", "."));
+  }
+  if (!fields.some(({ key }) => next[key] != null)) throw new Error("Keep at least one reading for this day.");
+  return next;
+}
+
+type SleepReview = { labels: string[]; decisions: Map<string, boolean>; unresolved: boolean };
+
 function prepare(state: HealthState, snapshots: AppleHealthSnapshot[], activity: ActivityInputs = {}, issues: Record<string, string> = {}) {
-  const result = previewAppleHealth(state, snapshots);
+  // A sleep-only preview can be empty until the user identifies the stages.
+  const result = snapshots.length ? previewAppleHealth(state, snapshots) : {
+    days: [], changedCount: 0, manualWeightDates: [], manualTrainingDates: [],
+  };
   const dates = new Set(snapshots.map(day => day.date));
   return { ...result, days: result.days.filter(day => dates.has(day.date)).reverse(), snapshots, activity, issues,
     revision: state.revision, operationId: crypto.randomUUID() };
@@ -118,6 +136,8 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
   const [busy, setBusy] = useState<Busy | null>("load"), [blocked, setBlocked] = useState(false);
   const [manual, setManual] = useState(false), [date, setDate] = useState("");
   const [setupDismissed, setSetupDismissed] = useState(false);
+  const [sleep, setSleep] = useState<SleepReview | null>(null);
+  const sleepSource = useRef("");
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [auth, setAuth] = useState(false);
   const pasteBox = useRef<HTMLTextAreaElement>(null), filePicker = useRef<HTMLInputElement>(null);
   const lock = useRef(false), reviewHeading = useRef<HTMLHeadingElement>(null), feedback = useRef<HTMLDivElement>(null);
@@ -128,6 +148,42 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
   const disabled = !state || !!busy || blocked;
   const editingActivity = review && Object.keys(review.activity).length > 0;
   const invalid = review && Object.keys(review.issues).length > 0;
+  const noSleep = !!sleep && !review?.snapshots.some(row => row.sleepMinutes != null);
+
+  function closeReview() {
+    sleepSource.current = "";
+    setSleep(null); setReview(null);
+  }
+
+  function classify(label: string, choice: string) {
+    if (!review || !state || !sleep || !sleepSource.current || !sleep.labels.includes(label) || disabled || lock.current) return;
+    const decisions = new Map(sleep.decisions);
+    if (choice === "asleep" || choice === "exclude") decisions.set(label, choice === "asleep");
+    else decisions.delete(label);
+    try {
+      const { snapshots, unrecognizedSleep } = parseAppleHealthImport(sleepSource.current, decisions);
+      // The parser recomputes sleep across days. Keep current activity corrections,
+      // including skipped fields, instead of reintroducing the phone's totals.
+      const issues: Record<string, string> = {};
+      const updated = snapshots.map(row => {
+        const inputs = review.activity[row.date];
+        if (!inputs) return row;
+        try {
+          const next = applyActivity(row, inputs);
+          previewAppleHealth(state, [next]);
+          return next;
+        } catch (cause) {
+          issues[row.date] = cause instanceof Error ? uiText(cause.message) : uiText("Check the daily totals.");
+          return row;
+        }
+      });
+      setReview(prepare(state, updated, review.activity, issues));
+      setSleep({ ...sleep, decisions, unresolved: unrecognizedSleep.length > 0 });
+    } catch (cause) {
+      closeReview();
+      setError(cause instanceof Error ? uiText(cause.message) : uiText("Run the shortcut again and paste the new result."));
+    }
+  }
 
   function adjust(date: string, field: ActivityKey, text: string) {
     if (!review || !state || disabled || lock.current || review.activity[date]?.[field] === undefined) return;
@@ -136,19 +192,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     const issues = { ...review.issues };
     delete issues[date];
     try {
-      const snapshots = review.snapshots.map(row => {
-        if (row.date !== date) return row;
-        const next = { ...row };
-        for (const { key } of activityFields) {
-          const input = inputs[key]?.trim();
-          if (input === undefined) continue;
-          if (!input) { delete next[key]; continue; }
-          if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(input)) throw new Error("Enter a nonnegative number or leave the field blank.");
-          next[key] = Number(input.replace(",", "."));
-        }
-        if (!fields.some(({ key }) => next[key] != null)) throw new Error("Keep at least one reading for this day.");
-        return next;
-      });
+      const snapshots = review.snapshots.map(row => row.date === date ? applyActivity(row, inputs) : row);
       setReview(prepare(state, snapshots, activity, issues));
     } catch (cause) {
       issues[date] = cause instanceof Error ? uiText(cause.message) : uiText("Check the daily totals.");
@@ -171,6 +215,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
       if (!response.ok) {
         const details = await response.json().catch(() => null) as Pick<HealthResponse, "error"> | null;
         setBlocked(true);
+        if (response.status !== 409 && sleep) closeReview();
         setError(response.status === 409 ? uiText("Health records changed elsewhere. Refresh and try again.")
           : uiText(details?.error || "Unable to load health records. Try again."));
         return;
@@ -182,16 +227,17 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
       setState(latest); setBlocked(false);
       if (submission) {
         if (previewAppleHealth(latest, submission.snapshots).changedCount !== 0) throw new Error();
-        setDate(submission.days[0].date); setReview(null);
+        setDate(submission.days[0].date); closeReview();
         setNotice(uiText("Apple Health summary saved. Chat can read it when planning meals."));
       } else if (review) {
         try { setReview(prepare(latest, review.snapshots, review.activity, review.issues)); }
         catch (cause) {
-          setReview(null);
+          closeReview();
           setError(cause instanceof Error ? uiText(cause.message) : uiText("Run the shortcut again and paste the new result."));
         }
       }
     } catch {
+      if (sleep) closeReview();
       setBlocked(true);
       setError(submission ? uiText("Save result is unconfirmed. Refresh to verify.") : uiText("Unable to load health records. Try again."));
     } finally { setBusy(null); lock.current = false; }
@@ -221,10 +267,17 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
         setError(uiText("You pasted the setup link. Run the shortcut on your iPhone, wait for it to finish, then paste again without copying the link."));
         return;
       }
-      const snapshots = parseAppleHealth(raw);
+      const { snapshots, unrecognizedSleep } = parseAppleHealthImport(raw);
       setReview(prepare(state, snapshots, raw.trimStart().startsWith("DP3|") ? initialActivity(snapshots) : {}));
+      if (unrecognizedSleep.length) {
+        // An empty label marks hidden or excess stages. Never guess their meaning.
+        const labels = unrecognizedSleep.includes("") || unrecognizedSleep.length > 5 ? [] : unrecognizedSleep;
+        sleepSource.current = labels.length ? raw : "";
+        setSleep({ labels, decisions: new Map(), unresolved: true });
+      }
       setManual(false);
     } catch (cause) {
+      closeReview();
       setError(cause instanceof Error ? uiText(cause.message) : uiText("Run the shortcut again and paste the new result."));
     } finally { lock.current = false; setBusy(null); }
   }
@@ -248,6 +301,29 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     {busy === "load" && !state && <div className="health-sync" role="status"><Loader2 className="spin" aria-hidden size={18}/>{uiText("Loading health records…")}</div>}
     {review ? <section className="health-panel ah-review">
       <h2 tabIndex={-1} ref={reviewHeading}>{uiText("Review the daily summary")}</h2>
+      {sleep && <div className="ah-sleep">
+        <div role="status">
+          <strong>{sleep.unresolved ? uiText("Unknown sleep stage. All sleep is skipped for now.")
+            : noSleep ? uiText("No sleep duration to import.") : uiText("Sleep recalculated for this import.")}</strong>
+          {noSleep && <p>{review.snapshots.length
+            ? uiText("Saved sleep stays unchanged. You can confirm the other readings separately.")
+            : uiText("Saved sleep stays unchanged. There are no other readings to import.")}</p>}
+          <p>{uiText("Nothing is sent until you confirm.")}</p>
+        </div>
+        {sleep.labels.length ? <details>
+          <summary>{uiText("Identify sleep stages on this device")}<ChevronDown size={16} aria-hidden/></summary>
+          <p>{uiText("Identify every stage to include sleep. If unsure, leave it undecided. Labels and choices stay on this device for this import only.")}</p>
+          {sleep.labels.map(label => <label key={label}>
+            <bdi>{label}</bdi>
+            <select disabled={disabled} autoComplete="off" value={!sleep.decisions.has(label) ? "" : sleep.decisions.get(label) ? "asleep" : "exclude"}
+              onChange={event => classify(label, event.target.value)}>
+              <option value="">{uiText("Undecided")}</option>
+              <option value="asleep">{uiText("Count as asleep")}</option>
+              <option value="exclude">{uiText("Exclude (awake or in bed)")}</option>
+            </select>
+          </label>)}
+        </details> : <p>{uiText("Check the stage names in Apple Health and run the shortcut again.")}</p>}
+      </div>}
       {editingActivity && <p className="ah-activity-note">{uiText("Daily activity totals come from Shortcuts. Multiple sources can affect totals. Check them against Apple Health.")}</p>}
       {review.days.map(day => <article key={day.date}>
         <header><h3>{day.date}</h3><span>{uiText("Read on ")}{clock(day.capturedAt)} · {uiText("Toronto time")}</span></header>
@@ -266,15 +342,15 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
         </details>}
         {review.issues[day.date] && <p className="ah-activity-error" role="alert">{day.date} · {review.issues[day.date]}</p>}
       </article>)}
-      <p>{editingActivity ? uiText("Sleep uses the wake date. Exercise minutes do not create workouts.")
-        : uiText("Overlapping device readings are estimated and can differ from Apple Health. Sleep uses the wake date. Exercise minutes do not create workouts.")}</p>
+      {!noSleep && <p>{editingActivity ? uiText("Sleep uses the wake date. Exercise minutes do not create workouts.")
+        : uiText("Overlapping device readings are estimated and can differ from Apple Health. Sleep uses the wake date. Exercise minutes do not create workouts.")}</p>}
       {review.manualWeightDates.length > 0 && <p>{uiText("The weight chart keeps existing measurements for ")}{review.manualWeightDates.join(", ")}</p>}
       {review.manualTrainingDates.length > 0 && <p>{uiText("Exercise minutes can overlap existing training. Your sessions stay separate.")}</p>}
-      {!invalid && <p>{review.changedCount ? uiText("Only the daily summary is sent. New readings replace earlier values for that date. Missing readings keep their previous values.")
+      {!invalid && review.snapshots.length > 0 && <p>{review.changedCount ? uiText("Only the daily summary is sent. New readings replace earlier values for that date. Missing readings keep their previous values.")
         : uiText("This summary is already saved.")}</p>}
       <footer>
-        <button className="health-button" type="button" disabled={!!busy} onClick={() => { setReview(null); if (!blocked) setError(""); }}>
-          {review.changedCount ? uiText("Cancel") : uiText("Back to summaries")}
+        <button className="health-button" type="button" disabled={!!busy} onClick={() => { closeReview(); if (!blocked) setError(""); }}>
+          {review.changedCount || !review.snapshots.length ? uiText("Cancel") : uiText("Back to summaries")}
         </button>
         {review.changedCount > 0 && <button type="button" className="health-button primary" disabled={disabled || !!invalid} onClick={() => void request(review)}>
           <Check aria-hidden size={17}/>{busy === "save" ? uiText("Saving…") : uiText("Confirm import")}
