@@ -45,6 +45,26 @@ test('v3 skip and energy-only imports preserve each other and never add the acti
   assert.equal(row.earlierAsOf.exerciseMinutes,row.earlierAsOf.weightKg);
 });
 
+test('v4 can skip exercise, then fill just that field without replacing any other reading', () => {
+  const start='2025-06-21T04:00:00Z', end='2025-06-21T12:00:00Z';
+  const other=v3(columns('weight',[end],['74']),columns('steps',[start],[end],['1350'],['Watch']),
+    columns('energy',[start],['211']),columns('sleep',[start],[end],['Asleep']));
+  const only=v3(columns('exercise',[start],['20 min'])).replace('15:00:00','15:15:00');
+  const initial={schemaVersion:1,revision:0,measurements:[],sessions:[],events:[]};
+  const apply=(state,text)=>applyHealthMutation(state,{action:'import_apple_health',expectedRevision:state.revision,
+    operationId:'skip-exercise-'+state.revision,snapshots:parseAppleHealth(text)});
+  const first=apply(initial,other);
+  assert.equal(first.appleHealth[0].exerciseMinutes,null);
+  const second=apply(first,only);
+  const last=apply(second,other.replace('15:00:00','15:30:00'));
+  for (const state of [second,last]) {
+    assert.equal(state.appleHealth.length,1);
+    const [day]=state.appleHealth;
+    assert.deepEqual([day.weightKg,day.steps,day.activeKcal,day.sleepMinutes,day.exerciseMinutes],[74,1350,211,480,20]);
+  }
+  assert.equal(last.appleHealth[0].earlierAsOf.exerciseMinutes,'2025-06-21T19:15:00.000Z');
+});
+
 test('v3 rejects duplicate totals, missing values, broken delimiters and ungrouped blocks',()=>{
   const day='2025-06-21T04:00:00Z';
   const energy=columns('energy',[day],['100']);
@@ -88,8 +108,8 @@ test('v2 rejects a truncated result, mismatched values, unexpected sections or d
 
 test('the signed English and Chinese downloads retain the reviewed bytes', () => {
   const expected = {
-    en: 'adb7fbd855f87ac69ccaae5d740d2ff8bf9673085d109f6a98b037c6d9fc906e',
-    'zh-CN': '86de305a60f6752a0a2eb99e5a8c2af7b35e1dd1b61e92d9e2ef8fc334469b5c',
+    en: 'bfe9429c504450dccd96cc01a963bb8a3c082e015e89294329362f4f6befbe13',
+    'zh-CN': 'd653f5ae93356df4c523801901ad15be950507c95c089c2eccd47dd5f48240f8',
   };
   for (const [lang, sha] of Object.entries(expected)) {
     const bytes = Buffer.from(templates[lang].base64, 'base64');

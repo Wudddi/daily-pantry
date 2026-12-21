@@ -4,6 +4,8 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-21
 
+- Fixed the iPhone shortcut's exercise query by using the stored Exercise Time type with its default unit. V4 can skip exercise or both activity queries, then fill in missing metrics with a separate import.
+
 - Shortcut v3 requests active energy and exercise minutes by day and removes sample counting. It can run one category at a time or skip active energy if a query fails.
 - Added editable activity totals before confirmation. Partial imports preserve other saved readings, and duplicate activity totals for the same day are rejected.
 

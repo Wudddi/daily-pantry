@@ -71,12 +71,12 @@ function Setup({ shortcutAction, firstUse }: { shortcutAction: ReactNode; firstU
             {url && <input aria-label={uiText("Select and copy this link")} readOnly value={url} onFocus={event => event.target.select()}/>}
           </div>
         </li>
-        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v3.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
+        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v4.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
           <div>{shortcutAction}</div>
         </li>
         <li>{uiText("Run it with the iPhone unlocked. Allow only the Health categories you want to share. Paste here within 5 minutes, before the clipboard result expires.")}</li>
       </ol>
-      <p>{uiText("Choose Sync all for everyday use. If the shortcut stops, try Active energy only or Skip active energy. Each import needs your confirmation.")}</p>
+      <p>{uiText("For a missing exercise sample, choose Skip exercise minutes. You can add it later with Exercise minutes only. Choose Weight, steps and sleep to skip both activity queries.")}</p>
     </div>
   </details>;
 }
