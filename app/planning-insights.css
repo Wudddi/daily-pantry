@@ -1,0 +1,43 @@
+.health-module .planning-insights {
+  padding: 15px 20px 7px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: #50674f;
+}
+.planning-insights header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.planning-insights h2 { font-size: 17px; font-weight: 600; color: var(--health-ink); }
+.planning-insights .health-segmented { width: auto; }
+.planning-insights .health-segmented button { padding: 5px 10px; min-height: 40px; }
+.planning-insights > p { margin: 7px 0 12px; }
+.planning-insights .pi-hint { color: var(--health-ink); font-size: 15px; }
+.planning-insights .pi-hint time, .planning-insights dt { font-weight: 600; }
+.planning-insights dl { display: grid; gap: 4px 16px; grid-template-columns: auto minmax(0, 1fr); }
+.planning-insights dl > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.planning-insights dd { margin: 0; }
+.planning-insights details { margin-top: 8px; }
+.planning-insights summary {
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 5px;
+  color: var(--health-green);
+  list-style: none;
+  cursor: pointer;
+}
+.planning-insights summary::-webkit-details-marker { display: none; }
+.planning-insights details[open] summary svg { transform: rotate(180deg); }
+.planning-insights details p { margin: 0 0 10px; }
+.planning-insights details span { display: inline-block; }
+@media (max-width: 680px) {
+  .health-module .planning-insights { padding: 11px 14px 4px; }
+  .planning-insights dl { gap: 6px 10px; }
+  .planning-insights .health-segmented button { min-height: 44px; }
+}

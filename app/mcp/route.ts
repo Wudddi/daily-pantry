@@ -1,4 +1,5 @@
 import { actorFrom, readInventory, mutateInventory, boundedJson } from '@/lib/inventory-store';
+import { planningInsights } from '@/lib/planning-insights.mjs';
 import { readPlanningInventory } from '@/lib/inventory-planning-read.mjs';
 import { readPlanningMemory, planningDate } from '@/lib/plan-guidance.mjs';
 import { previewMenu, reviewMenu } from '@/lib/menu-review.mjs';
@@ -10,7 +11,7 @@ import { readDietRecords, readDailyFoodSummary, readIntakeDraft, materializeDiet
 import { previewFoodPlanSync } from '@/lib/sync-food-plan.mjs';
 import type { FoodItem } from '@/lib/inventory-types';
 import { mealPlanningHealthContext, mealPlanningDietContext } from '@/lib/meal-planning-context.mjs';
-import { dietToolActions, dietTools } from '@/lib/diet-mcp';
+import { dietToolActions, dietTools, planningGoalFields } from '@/lib/diet-mcp';
 import { readFoodPlanEditContext, foodPlanNutritionSummary } from '@/lib/diet-edit-read.mjs';
 import { patchFoodPreferencesTool, preferenceWorkflowInstructions } from '@/lib/food-preferences-mcp';
 import { foodPreferenceMutationReceipt } from '@/lib/food-preferences-context.mjs';
@@ -22,6 +23,7 @@ import { previewFoodBalanceReconciliation } from '@/lib/food-balance-reconciliat
 import { hasActualRecipeGroupResources, actualRecipeGroupResourcePatch } from '@/lib/actual-recipe-groups.mjs';
 export const dynamic = 'force-dynamic';
 
+const insightWorkflowInstructions = "Before every new menu or edit, use fresh planningInsights on read_food_inventory or read_food_plan_edit_context and check_food_plan for the target date. Before every training proposal, call read_health_records (first list page with targetDate) and use planningInsights and recent sets. When explicit, supply weightGoal and foodKcalRange (food only) for the goal comparison. Use evidence dates and coverage, check readiness again on the training day, and follow explicit goals and preferences. Read unavailable or insufficient data as unknown. Never automatically change calorie targets, add exercise calories, progress loads, log intake or settle stock from these signals. ";
 const learningInstructions = "Use targetDate on every inventory page. Read planningBrief and active rules for that date. Check omitted active rules with read_planning_memory. Honor the latest explicit request, then date exceptions over phase rules over lasting preferences. Prefer feasible familiar meals. Repeated edits are soft hints only. Never learn a dislike from a shortage. For future plans use forecast.projectedAvailable after earlier meals where provided. Never post forecasts to stock. Review uncertain balances first. Check costs in steps, prep, taste, packing, timing and nutrition, then check_food_plan before presenting one proposal. Avoid rejected combinations. Saving an edit captures the difference automatically. Include feedback only for the user's stated reason and scope, with the affected item ID for a reserved use. Treat a single exception as day-only. Never invent lasting preferences. ";
 
 const recipeGroupWorkflowInstructions = "Planned dishes use meal.recipeGroups=[{id,name,lineIds,portion?}] over existing plannedItems.id. Actual dishes separately use meal.actualRecipeGroups=[{id,name,actualEntryIds,portion?}] over this meal's actualEntries.id. Shared yogurt/eggs or inventory SKUs do not prove dish membership. Include actualRecipeGroups with an actual meal report, or use set_actual_recipe_groups to organize existing actual entries without reporting intake again. Preserve omitted groups; [] explicitly clears the applicable groups. Fruit/drinks outside groups remain separate. An explicit half serving is portion=0.5; actual portion labels do not scale actual ingredients. Planned scaling/moving uses scale_recipe_group/move_recipe_group. Never create finished-dish inventory, duplicate nutrition, or guess actual membership from planned recipes. baseQuantities is server-owned. Cached clients may organize existing actual dishes via patch_food_plan: exactly one mealPatches entry containing only id and nonempty recipeGroups; each group id is actual-recipe:<groupId>, and every lineId is actual-entry:<actualEntryId>. This reserved metadata-only form cannot mix planned fields, item patches, notes, supplements or allocationOnly. Ordinary recipeGroups=[] still clears planned groups only.";
@@ -31,7 +33,7 @@ const inventoryWorkflowInstructions = learningInstructions + bakingWorkflowInstr
 const readTool = {
   name: 'read_food_inventory',
   title: "Read inventory, all preferences and meal context",
-  description: "Read planningBrief for targetDate and check_food_plan before presenting. Save explicit lasting preferences with patch_food_preferences, rather than saying they are remembered. Check every preference before inventory rotation. For baked recipes consult the first-page bakingIngredients list, then match each ingredient to its inventory label and serving. Read all candidateCoverage pages and apply selectionRules/planningHints without forcing equal use or clearing stock by overeating. Separate supplements/condiments. For first-day planning read complete current inventory: first page includes all preferences, rules, actual familiar mealPatternReferences, routine, weight trends, recent 3 training summaries, available Apple Health daily totals in healthContext.appleHealth and canonical date plan identity. Check dates and freshness before planning. Never add workout calories to active energy or interpret exercise minutes as sets. It omits per-set text, logs and full multi-day menus. items retains amounts/status/package mass/nutrition/provenance. Continue hasMore with nextCursor and first revision; 409 restarts at page 1. Missing pages do not mean missing food. For a local edit, read_food_plan_edit_context already includes all preferences and candidates, then patch only changes; do not reread everything. Use itemId/offset only to verify full label/recipe sources. Save/adopt/edit menus without reserving stock. Actual reports reuse original planId; interrupted requests require verification and stable operationId retries, never another plan. Unknown is not0; unavailable foods cannot be planned. Active mg/IU is not stock or a macronutrient. healthContext.available=false means a read failure.",
+  description: "Use planningInsights and planningBrief for targetDate and check_food_plan before presenting. Save explicit lasting preferences with patch_food_preferences, rather than saying they are remembered. Check every preference before inventory rotation. For baked recipes consult the first-page bakingIngredients list, then match each ingredient to its inventory label and serving. Read all candidateCoverage pages and apply selectionRules/planningHints without forcing equal use or clearing stock by overeating. Separate supplements/condiments. For first-day planning read complete current inventory: first page includes all preferences, rules, actual familiar mealPatternReferences, routine, weight trends, recent 3 training summaries, available Apple Health daily totals in healthContext.appleHealth and canonical date plan identity. Check dates and freshness before planning. Never add workout calories to active energy or interpret exercise minutes as sets. It omits per-set text, logs and full multi-day menus. items retains amounts/status/package mass/nutrition/provenance. Continue hasMore with nextCursor and first revision; 409 restarts at page 1. Missing pages do not mean missing food. For a local edit, read_food_plan_edit_context already includes all preferences and candidates, then patch only changes; do not reread everything. Use itemId/offset only to verify full label/recipe sources. Save/adopt/edit menus without reserving stock. Actual reports reuse original planId; interrupted requests require verification and stable operationId retries, never another plan. Unknown is not0; unavailable foods cannot be planned. Active mg/IU is not stock or a macronutrient. healthContext.available=false means a read failure.",
   inputSchema: { type: 'object', properties: {
     targetDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: "Menu date for feedback, stock intentions and dietary context. Repeat the same date throughout pagination." },
     cursor: { type: ['integer', 'string'], minimum: 0, pattern: '^(0|[1-9]\\d*)$', description: "Previous page nextCursor; omit on the first page." },
@@ -135,8 +137,10 @@ const commonRecord = {
 };
 const healthReadTool = {
   name: 'read_health_records', title: "Read weight trends, Apple Health and detailed training records",
-  description: "Read private weight, waist, body-fat and per-exercise/per-set training with trend summary and health revision. appleHealth contains imported daily weight, steps, active kcal, sleep and exercise minutes, when available. Check capturedAt and earlierAsOf. These are snapshots, not a live device connection. Prioritize manual weight for the same date. Do not sum activity, infer meals or duplicate training. Filter by dates/exercise; exercise filtering returns only matching sessions. Lists are bounded to 100 records / 64,000 characters; continue hasMore with nextCursor. Truncated summaries are not full source text. Read recordId lossless details; concatenate detailChunk by offset using nextOffset. Missing dates are not interpolated and planned is not completed. Read current revision before writes; reread/reconcile conflicts.",
+  description: "Call before every training plan. Use first-page planningInsights for targetDate to review strength, recovery, intake and meal timing alongside recent sets. Read private weight, waist, body-fat and per-exercise/per-set training with trend summary and health revision. appleHealth contains imported daily weight, steps, active kcal, sleep and exercise minutes, when available. Check capturedAt and earlierAsOf. These are snapshots, not a live device connection. Prioritize manual weight for the same date. Do not sum activity, infer meals or duplicate training. Filter by dates/exercise; exercise filtering returns only matching sessions. Lists are bounded to 100 records / 64,000 characters; continue hasMore with nextCursor. Truncated summaries are not full source text. Read recordId lossless details; concatenate detailChunk by offset using nextOffset. Missing dates are not interpolated and planned is not completed. Read current revision before writes; reread/reconcile conflicts.",
   inputSchema: { type: 'object', additionalProperties: false, properties: {
+    ...planningGoalFields,
+    targetDate: { ...dateSchema, description: "Training or menu date in Toronto for planningInsights. Defaults to today. List filters only limit records." },
     from: dateSchema, to: dateSchema, exercise: { type: 'string', maxLength: 160 }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
     cursor: { type: 'integer', minimum: 0, maximum: 60000, description: "Previous list page nextCursor." },
     recordId: { type: 'string', minLength: 1, maxLength: 100, description: "Read complete details by stable record ID, including original source report." },
@@ -169,7 +173,7 @@ const trainingSetSchema = {
 };
 const trainingTool = {
   name: 'record_training_session', title: "Record a training session or an adopted plan",
-  description: "Create an actual training session or an explicitly adopted/requested future plan. New records must specify completed or planned; suggestions are not completion. During training record only completed sets: a completed session may start with empty exercises, then use record_training_sets to append each reported set instead of replacing earlier sets. Do not invent future actuals or store unadopted advice as plans. Replacing exercises replaces the entire list: read full session first and preserve untouched exercises/sets/setIds. Prefer per-set correct. Omit untouched top-level fields; explicit null/empty text clears. Unknown loads/reps remain unknown; preserve source text and read latest health revision.",
+  description: "Before proposing training, read fresh planningInsights with read_health_records for the intended date. Create an actual training session or an explicitly adopted/requested future plan. New records must specify completed or planned; suggestions are not completion. During training record only completed sets: a completed session may start with empty exercises, then use record_training_sets to append each reported set instead of replacing earlier sets. Do not invent future actuals or store unadopted advice as plans. Replacing exercises replaces the entire list: read full session first and preserve untouched exercises/sets/setIds. Prefer per-set correct. Omit untouched top-level fields; explicit null/empty text clears. Unknown loads/reps remain unknown; preserve source text and read latest health revision.",
   inputSchema: { type: 'object', additionalProperties: false, properties: { ...healthRevision,
     session: { type: 'object', additionalProperties: false, properties: { ...commonRecord,
       title: { type: 'string', minLength: 1, maxLength: 160 }, status: { type: 'string', enum: ['completed', 'planned'] }, durationMinutes: { ...nullableNumber, maximum: 1440 },
@@ -204,6 +208,13 @@ function rpc(id: unknown, value: unknown, isError = false) {
   return Response.json({ jsonrpc: '2.0', id, ...(isError ? { error: value } : { result: value }) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
+type PlanningOptions = { weightGoal?: unknown; foodKcalRange?: unknown; trainingTime?: string };
+async function mealInsights(actor: string, inventory: unknown, targetDate: string, options?: PlanningOptions) {
+  const health = await readHealth(actor).catch(() => null);
+  return planningInsights(inventory, health?.state, { targetDate, trainingTime: options?.trainingTime,
+    weightGoal: options?.weightGoal, foodKcalRange: options?.foodKcalRange });
+}
+
 export async function POST(request: Request) {
   let message: { jsonrpc?: string; id?: unknown; method?: string; params?: { name?: string; arguments?: unknown } };
   try { message = await boundedJson(request); }
@@ -212,7 +223,7 @@ export async function POST(request: Request) {
   const id = message.id ?? null;
   if (message.method.startsWith('notifications/')) return new Response(null, { status: 202 });
   if (message.method === 'server/discover') return rpc(id, { supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'daily-food-inventory', version: '1.0.0' } });
-  if (message.method === 'initialize') return rpc(id, { protocolVersion: '2026-07-28', capabilities: { tools: {} }, serverInfo: { name: 'daily-food-inventory', version: '2.0.0' }, instructions: preferenceWorkflowInstructions + inventoryWorkflowInstructions + "intakeDraft is not an actual-intake fact. read_intake_draft reads cumulative recorded amounts and remaining food. save_intake_draft changes neither actuals, plans nor stock. Only explicit submission uses submit_intake_draft atomically. Chat edits/new actuals must preserve pending drafts even if marked stale, never auto-submit, clear or treat draft amounts as actual." + "Menu receipts dailyFoodSummary combines identical daily food quantities, meal allocation and four nutrients. Present these totals rather than manual copies or duplicate settlement. For details use read_diet_records with one date/planId and summaryOnly=daily_food, continuing hasMore/detail at the same revision; do not reread full inventory/training history." + "For a first-day menu read all inventory pages with all current preferences, routine and necessary health context. Continue the first revision; 409 restarts. For local edits use edit context then patch only target fields, preserving other meals/supplements/actuals. Write receipts already contain nutritionSummary; do not reread whole days just for totals. Read full label/history source text only when verifying it by date/ID. Reread after web edits. Saved menus are immediately visible/editable and separate from supplement actuals. Save/adopt/edit never reserves/deducts food; confirmation is legacy adoption only. Explicit actuals use record_meal_intake per meal or meals[], correction by stable entry ID and differences, with old credits retained. Unknown nutrition is not false precision. Health records use their own revision. Consider imported Apple Health days when relevant and check dates. Missing values are unknown. Keep manual training and weight records distinct. Never record food or adjust stock from health data. Append/correct individual sets; do not replace old sets with later reports. Adopted future plans are planned, not completed; unadopted advice is not stored. Read failures are not empty data. Existing actual nutrition/gram corrections use nutritionCorrections plus source and shared receipt; menu/label/note edits cannot substitute. Legacy clients may use patch_food_plan apply confirmed=true with one meal itemPatches actual-nutrition:<entryId>, complete nutrition/sourceText only. No planned fields, quantities, units or supplements, and no stock change. Planned changes may coexist with actuals, but completed nutrition/settlement still follows actual facts. Same-total meal allocation does not deduct again. Recognize requested label photos directly through upsert_food_inventory, mark estimates and retain unreported balances." });
+  if (message.method === 'initialize') return rpc(id, { protocolVersion: '2026-07-28', capabilities: { tools: {} }, serverInfo: { name: 'daily-food-inventory', version: '2.0.0' }, instructions: insightWorkflowInstructions + preferenceWorkflowInstructions + inventoryWorkflowInstructions + "intakeDraft is not an actual-intake fact. read_intake_draft reads cumulative recorded amounts and remaining food. save_intake_draft changes neither actuals, plans nor stock. Only explicit submission uses submit_intake_draft atomically. Chat edits/new actuals must preserve pending drafts even if marked stale, never auto-submit, clear or treat draft amounts as actual." + "Menu receipts dailyFoodSummary combines identical daily food quantities, meal allocation and four nutrients. Present these totals rather than manual copies or duplicate settlement. For details use read_diet_records with one date/planId and summaryOnly=daily_food, continuing hasMore/detail at the same revision; do not reread full inventory/training history." + "For a first-day menu read all inventory pages with all current preferences, routine and necessary health context. Continue the first revision; 409 restarts. For local edits use edit context then patch only target fields, preserving other meals/supplements/actuals. Write receipts already contain nutritionSummary; do not reread whole days just for totals. Read full label/history source text only when verifying it by date/ID. Reread after web edits. Saved menus are immediately visible/editable and separate from supplement actuals. Save/adopt/edit never reserves/deducts food; confirmation is legacy adoption only. Explicit actuals use record_meal_intake per meal or meals[], correction by stable entry ID and differences, with old credits retained. Unknown nutrition is not false precision. Health records use their own revision. Consider imported Apple Health days when relevant and check dates. Missing values are unknown. Keep manual training and weight records distinct. Never record food or adjust stock from health data. Append/correct individual sets; do not replace old sets with later reports. Adopted future plans are planned, not completed; unadopted advice is not stored. Read failures are not empty data. Existing actual nutrition/gram corrections use nutritionCorrections plus source and shared receipt; menu/label/note edits cannot substitute. Legacy clients may use patch_food_plan apply confirmed=true with one meal itemPatches actual-nutrition:<entryId>, complete nutrition/sourceText only. No planned fields, quantities, units or supplements, and no stock change. Planned changes may coexist with actuals, but completed nutrition/settlement still follows actual facts. Same-total meal allocation does not deduct again. Recognize requested label photos directly through upsert_food_inventory, mark estimates and retain unreported balances." });
   if (message.method === 'ping') return rpc(id, {});
   if (message.method === 'tools/list') return rpc(id, { tools });
   if (message.method === 'tools/call') {
@@ -226,7 +237,13 @@ export async function POST(request: Request) {
       let result;
       if (toolName === 'check_food_plan' || toolName === 'read_planning_memory') {
         const { state } = await readInventory(actor);
-        result = toolName === 'check_food_plan' ? previewMenu(state, args ?? {}) : readPlanningMemory(state, args ?? {});
+        const checking = toolName === 'check_food_plan';
+        const context = checking ? previewMenu(state, args ?? {}) : readPlanningMemory(state, args ?? {});
+        const options = args as (PlanningOptions & { cursor?: number }) | undefined;
+        result = !checking && options?.cursor ? context : {
+          planningInsights: await mealInsights(actor, state, context.date, checking ? options : undefined),
+          ...context,
+        };
       } else if (toolName === 'set_meal_choice' || toolName === 'review_plan_feedback') {
         const command = args as { key: string };
         const { state } = await mutateInventory(actor, { ...command, action: toolName });
@@ -260,7 +277,9 @@ export async function POST(request: Request) {
         result = { available: true, revision: state.revision, planId: plan.id, inventoryEffect: 'none', ...previewFoodPlanSync(plan, state.items as unknown as FoodItem[]) };
       } else if (toolName === 'read_food_plan_edit_context') {
         const { state } = await readInventory(actor);
-        result = { available: true, ...readFoodPlanEditContext(state, args ?? {}) };
+        const edit = readFoodPlanEditContext(state, args ?? {});
+        const insights = await mealInsights(actor, state, edit.plan.date);
+        result = { available: true, planningInsights: insights, ...edit, charBudget: edit.charBudget + JSON.stringify(insights).length + 48 };
       } else if (toolName === 'read_diet_records') {
         const { state } = await readInventory(actor);
         result = { available: true, revision: state.revision, ...readDietRecords(aiFoodReadState(state), args ?? {}) };
@@ -315,7 +334,13 @@ export async function POST(request: Request) {
         if (toolName === 'patch_food_plan' && command?.mealPatches?.some(meal => meal.itemPatches?.some(entry => entry.id.startsWith('actual-nutrition:')))) result = { ...result, inventoryEffect: 'none', correctedActualEntryIds: command.mealPatches.flatMap(meal => (meal.itemPatches ?? []).map(entry => entry.id.slice('actual-nutrition:'.length))), note: "Legacy compatibility corrected only actual food nutrition and retained previous snapshots/evidence. Actual amounts/times/source reports, menus, other meals/supplements and stock accounting are unchanged." };
       } else if (toolName === healthReadTool.name) {
         const { state } = await readHealth(actor);
-        result = readHealthRecords(state, args ?? {});
+        const filters = (args ?? {}) as PlanningOptions & { targetDate?: string; exercise?: string; cursor?: number; recordId?: string };
+        const targetDate = planningDate(filters.targetDate);
+        const includeInsights = filters.recordId === undefined && (filters.cursor ?? 0) === 0;
+        const inventory = includeInsights ? await readInventory(actor).catch(() => null) : null;
+        const insights = includeInsights ? planningInsights(inventory?.state, state, { targetDate, exercise: filters.exercise,
+          weightGoal: filters.weightGoal, foodKcalRange: filters.foodKcalRange }) : undefined;
+        result = readHealthRecords(state, filters, insights);
       } else if (toolName === upsertFoodTool.name) {
         const itemArgs = args as { item?: { id?: unknown } } | undefined;
         if (typeof itemArgs?.item?.id !== 'string' || !itemArgs.item.id.trim() || itemArgs.item.id.length > 100) throw Object.assign(new Error("Food or supplement updates require stable item.id."), { status: 400 });
@@ -354,7 +379,10 @@ export async function POST(request: Request) {
           ? (health.value.state.sessions as TrainingSession[]).filter(entry => entry && !entry.archived && entry.date === target)
             .map(({ title, status }) => ({ title, status })).slice(0, 6) : null;
         result = { contextIncluded: includeContext,
-          ...(includeContext ? { healthContext: context, trainingOnTargetDate: training, dietContext: mealPlanningDietContext(state, target) } : {}),
+          ...(includeContext ? {
+            planningInsights: planningInsights(state, health.status === 'fulfilled' ? health.value?.state : null, { targetDate: target, today: currentDay }),
+            healthContext: context, trainingOnTargetDate: training, dietContext: mealPlanningDietContext(state, target),
+          } : {}),
           ...readPlanningInventory(state, filters, now.toISOString()), operation: 'read' };
       } else {
         const command = args as { planId?: string; plan?: { id?: string } };

@@ -8,6 +8,7 @@ import type { BodyMeasurement, HealthResponse, TrainingExercise, TrainingSession
 import { BODY_PARTS, classifyExercise, filterSessionsByBodyPart, groupExercises, type BodyPartId } from "@/lib/training-navigation.mjs";
 import { weightStats, type WeightStats } from "@/lib/weight-stats.mjs";
 import TrainingCalendar from "./training-calendar";
+import PlanningInsights from "./planning-insights";
 import WeightChart from "./weight-chart";
 import { effectiveMeasurements } from "@/lib/apple-health.mjs";
 import "./health.css";
@@ -179,6 +180,7 @@ export default function HealthRecords({ view }: { view: HealthView }) {
     {notice && <div className="health-notice" role="status"><Check size={17}/>{notice}<button aria-label={uiText("Dismiss notice")} onClick={() => setNotice("")}><X size={16}/></button></div>}
     {!data ? <section className="health-panel health-loading">{loading ? <><Loader2 size={28} className="spin"/><h2>{uiText("Loading your records")}</h2></> : <><Scale size={30}/><h2>{uiText("Health records have not loaded successfully")}</h2><p>{uiText("Records will appear after a successful refresh. A failed read is not treated as an empty history.")}</p><button className="health-button" onClick={() => void load()}>{uiText("Retry loading")}</button></>}</section> : view === "weight" ? <>
       <WeightSummary progress={weightProgress}/>
+      {!loading && !error && <PlanningInsights revision={data.state.revision}/>}
       {state?.appleHealth?.some(day=>day.weightKg!==null) && <p className="health-sync">{uiText("Trends include Apple Health. Your own weigh-ins take priority on the same day. Imported readings appear under Apple Health.")}</p>}
       <section className="health-panel health-chart-panel"><div className="health-section-heading"><div><h2>{uiText("Weight trend")}</h2><p>{uiText("Each point is a measurement. Missing days are not filled; gaps over 7 days are not connected.")}</p></div><div className="health-segmented" aria-label={uiText("Trend time range")}>{(["30", "90", "all"] as const).map(value => <button key={value} aria-pressed={range === value} className={range === value ? "selected" : ""} onClick={() => setRange(value)}>{value === "all" ? uiText("All") : value + uiText(" days")}</button>)}</div></div><WeightChart measurements={activeWeights} range={range}/></section>
       <WeightComparisons progress={weightProgress}/>
@@ -188,6 +190,7 @@ export default function HealthRecords({ view }: { view: HealthView }) {
       </section>
     </> : <>
       <div className="health-stats training"><Stat label={uiText("Completed training")} value={String(data.summary.completedSessionCount)} unit={uiText(" sessions")} detail={uiText("Counts only records explicitly marked completed")}/><Stat label={uiText("Planned sessions")} value={String(data.summary.plannedSessionCount)} unit={uiText(" sessions")} detail={uiText("Plans and completed sessions are saved separately")}/></div>
+      {!loading && !error && <PlanningInsights revision={data.state.revision}/>}
       <section className="health-panel health-training-browser">
         <div className="health-section-heading"><div><h2>{uiText("My training")}</h2><p>{uiText("Find sessions by date, then review complete sets by body part. Copying creates an unsaved plan draft only.")}</p></div><label className="health-check"><input type="checkbox" checked={showArchived} onChange={event => { setShowArchived(event.target.checked); setTrainingPage(1); }}/>{uiText("Show archived")}</label></div>
         <div className="health-segmented health-training-tabs" aria-label={uiText("Training type")}>{([{ id: "all", label: uiText("All records") }, { id: "completed", label: uiText("Completed") }, { id: "planned", label: uiText("Training plans") }] as const).map(tab => <button key={tab.id} aria-pressed={sessionFilter === tab.id} className={sessionFilter === tab.id ? "selected" : ""} onClick={() => { setSessionFilter(tab.id); setTrainingPage(1); }}>{tab.label}</button>)}</div>

@@ -4,6 +4,9 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-21
 
+- Added a compact Today/Tomorrow summary to weight and training records. Meal planning, menu edits, menu checks, planning memory and training reads now include fresh analysis from the same private records.
+- Compared equivalent working sets, combined sleep and training signals, and reviewed two weeks of complete food reports against weight and activity trends. The review reports missing days and supports explicit goals without changing targets.
+- Added remaining carbohydrate and protein amounts for the closest meals on either side of a known workout start. The analysis makes no changes to inventory, intake, training or settlement.
 - Added a signed v5 iPhone shortcut with seven-day weight and exercise imports, individual retries and local checkpoints before each of those two queries. The preview distinguishes skipped, interrupted, out-of-window and missing readings. Saved and preview summaries label separately logged weights when Apple Health has no weight for that date.
 
 - Recognize additional Simplified and Traditional Chinese sleep stages and HealthKit names. Unrecognized stages now leave existing sleep untouched while other readings can be reviewed. Users can classify unfamiliar labels locally for a single import.
