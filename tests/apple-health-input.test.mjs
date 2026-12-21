@@ -10,10 +10,45 @@ const read = (...rows) => parseAppleHealth(['DP1|' + at, ...rows].join('\r\n'));
 const recording = (key, start, end, value, unit, source = 'Test Watch') =>
   [key, '2025-06-21T' + start + ':00-04:00', '2025-06-21T' + end + ':00-04:00', value, source, unit].join('|');
 
+const bulk = (...blocks) => ['DP2|' + at, ...blocks, '|END'].join('\r\n');
+const batch = (kind, ...columns) => '|' + kind + '|' + columns[0].length + '\n'
+  + columns.map(column => column.join('\n')).join('\n|\n');
+
+test('v2 typed columns preserve overlapping intervals, wake date, units and the latest weight', () => {
+  const first = '2025-06-21T11:00:00Z', last = '2025-06-21T12:00:00Z';
+  const days = parseAppleHealth(bulk(
+    batch('weight', [first,last], ['75.5','75.2 kg']),
+    batch('steps', [first,first], [last,last], ['2,600','3,000'], ['iPhone','Watch']),
+    batch('energy', [first], [last], ['65.2'], ['Watch']),
+    batch('exercise', [first], [last], ['32'], ['Watch']),
+    batch('sleep', ['2025-06-20T23:00:00-04:00'], [first], ['核心睡眠'])));
+  assert.deepEqual(days, [{date:'2025-06-21',capturedAt:'2025-06-21T19:00:00.000Z',
+    weightKg:75.2, steps:3000, activeKcal:65.2, exerciseMinutes:32, sleepMinutes:480}]);
+});
+
+test('v2 handles a large batch with no loop in Shortcuts, allowing missing metrics and grouped digits', () => {
+  const time=i=>new Date(Date.parse('2025-06-21T04:00:00Z')+i*10000).toISOString();
+  const list = Array.from({length:4000},(_,i)=>i);
+  const steps = batch('steps',list.map(time),list.map(i=>time(i+1)),list.map(()=>1),list.map(()=>'iPhone'));
+  const [day] = parseAppleHealth(bulk('',steps.replace('4000\n','4,000\n'),''));
+  assert.equal(day.steps,4000);
+  assert.equal(day.activeKcal,undefined);
+  assert.equal(day.weightKg,undefined);
+});
+
+test('v2 rejects a truncated result, mismatched values, unexpected sections or duplicate queries', () => {
+  const weights = batch('weight',[at,at],[78,80]);
+  for (const invalid of [bulk(weights).replace('|END',''),bulk(weights).replace('\n80',''),
+    bulk(weights,weights), bulk(weights.replace('|2','|1')),bulk('|unknown|1\n100'),
+    bulk(batch('energy',[at],[at],[],['10'])),bulk(weights,'|')]) {
+    assert.throws(()=>parseAppleHealth(invalid),/incomplete/);
+  }
+});
+
 test('the signed English and Chinese downloads retain the reviewed bytes', () => {
   const expected = {
-    en: '26e4af927fe7d97735204fefc4aa879c1719e82c166cf965f9363a0fdf4a4ed8',
-    'zh-CN': '0bfd134c0724093494f225d14c008d38c3363afc29c9e4d886e0a5e7d61bf799',
+    en: '5c8765eb45fdf15358adc045aa057ffcbc1cb971285971a0a03581642b2db4bb',
+    'zh-CN': '6869917d100f2bd3b349bb60d02959fb608f35f2dbe4ac7428dab66c188871a9',
   };
   for (const [lang, sha] of Object.entries(expected)) {
     const bytes = Buffer.from(templates[lang].base64, 'base64');

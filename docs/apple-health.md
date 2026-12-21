@@ -16,7 +16,9 @@ The shortcut contains no account identifier, token or built-in destination. The 
 
 ## Integration
 
-The shortcut emits `DP1|capture-time` followed by rows of `kind|start|end|value|source|unit`. Times include an offset. The import page also accepts a JSON daily snapshot or an array of one to seven snapshots. The following example is fictional.
+If a previous shortcut is still processing individual readings, stop that run and install **Daily-Pantry-Health-v2.shortcut**. Wait for the new shortcut to finish before pasting. The setup link itself cannot be imported.
+
+The v2 shortcut retrieves properties in batches from each Health query. Its clipboard text starts with `DP2|capture-time`. Each `|kind|count` block contains newline-separated lists with a line containing just `|` between columns. Weight has start and value. Sleep has start, end and stage. Activity has start, end, value and source. The query units are kg, count, kcal and minutes. Times include an offset. The parser checks column lengths and the `|END` marker before offering a preview. Device labels only influence overlap priority when their count matches. The original `DP1|capture-time` row format still works. The import page also accepts a JSON daily snapshot or an array of one to seven snapshots. The following example is fictional.
 
 ```json
 {"date":"2025-03-17","capturedAt":"2025-03-17T18:00:00-04:00","weightKg":72.3,"steps":5320,"activeKcal":227,"exerciseMinutes":25,"sleepMinutes":420}

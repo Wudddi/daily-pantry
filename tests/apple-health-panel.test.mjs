@@ -141,3 +141,40 @@ test('unauthenticated readers cannot import or auto-read the clipboard', async t
   assert.equal(panel.reads,0);
   assert.equal(panel.requests.length,1);
 });
+
+test('a pasted setup URL explains how to recover without uploading the link or creating a preview', async t=>{
+  const panel=await mount(t);
+  assert.match(panel.text, /<details[^>]*open/);
+  panel.clipboard=' \nhttps://example.invalid/#apple-health   \r\n';
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/You pasted the setup link/);
+  assert.match(panel.text,/wait for it to finish, then paste again without copying the link/);
+  assert.doesNotMatch(panel.text,/example\.invalid|<details[^>]*open/);
+  assert.ok(!panel.button('Confirm import'));
+  assert.equal(panel.requests.length,1);
+  panel.clipboard='DP2|2025-12-05T15:00:00Z\n|steps|1\n2025-12-05T11:00:00Z\n|\n2025-12-05T11:03:00Z\n|\n123\n|\nPrivate Device\n|END';
+  await panel.click('Paste and preview');
+  assert.doesNotMatch(panel.text,/You pasted the setup link/);
+  assert.ok(panel.button('Confirm import'));
+  assert.equal(panel.requests.length,1);
+  await panel.click('Confirm import');
+  assert.equal(JSON.parse(panel.requests[1].body).snapshots[0].steps,123);
+  assert.doesNotMatch(panel.requests[1].body,/example\.invalid|Private Device|DP2|11:03/);
+});
+
+test('native paste also detects the copied page address in both locales', async t=>{
+  const language=process.env.PANTRY_UI_LANGUAGE;
+  process.env.PANTRY_UI_LANGUAGE='zh-CN';
+  t.after(()=>{ if(language===undefined) delete process.env.PANTRY_UI_LANGUAGE; else process.env.PANTRY_UI_LANGUAGE=language; });
+  const panel=await mount(t);
+  await panel.click('手动粘贴');
+  panel.paste('https://example.invalid/#apple-health  ');
+  await panel.click('预览摘要');
+  assert.match(panel.text,/粘贴的是安装用链接/);
+  assert.match(panel.text,/不要再次复制链接/);
+  assert.ok(!panel.button('确认导入'));
+  assert.equal(panel.requests.length,1);
+  panel.paste(raw());
+  await panel.click('预览摘要');
+  assert.ok(panel.button('确认导入'));
+});

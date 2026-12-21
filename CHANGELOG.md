@@ -4,6 +4,9 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-21
 
+- Replaced individual iPhone sample loops with batch extraction in shortcut v2. The preview checks column counts and the end marker while still accepting the original format.
+- Pasting the setup URL now shows instructions to finish running the shortcut instead of a date-format error.
+
 - Added a signed iPhone shortcut and an Apple Health page with on-device preview of weight, steps, active energy, exercise minutes and sleep. The user confirms the daily totals before saving.
 - Repeated imports update the same Toronto date. Missing values retain their previous reading times. Overlapping device intervals count once, and stale updates require review.
 - Meal planning and weight trends include imported readings. Manual weights take precedence and exercise minutes stay separate from training sets, food intake and stock settlement.

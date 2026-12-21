@@ -67,11 +67,11 @@ function Setup({ shortcutAction, firstUse }: { shortcutAction: ReactNode; firstU
         <li>
           {uiText("For a shortcut back to this page, copy its link before installing. You can also leave the URL blank and open this page yourself.")}
           <div><button type="button" className="health-button" onClick={copy}><Copy aria-hidden size={16}/>{uiText("Copy setup link")}</button>
-            {copied && <span role="status">{uiText("Link copied")}</span>}
+            {copied && <span role="status">{uiText("Link copied for shortcut setup. After setup, run the shortcut to copy your readings.")}</span>}
             {url && <input aria-label={uiText("Select and copy this link")} readOnly value={url} onFocus={event => event.target.select()}/>}
           </div>
         </li>
-        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
+        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v2.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
           <div>{shortcutAction}</div>
         </li>
         <li>{uiText("Run it with the iPhone unlocked. Allow only the Health categories you want to share. Paste here within 5 minutes, before the clipboard result expires.")}</li>
@@ -87,6 +87,12 @@ function prepare(state: HealthState, snapshots: AppleHealthSnapshot[]) {
   return { ...result, days: result.days.filter(day => dates.has(day.date)).reverse(), snapshots,
     revision: state.revision, operationId: crypto.randomUUID() };
 }
+
+function isSetupLink(raw: string) {
+  const text = raw.trim();
+  if (/^https?:\/\/[a-z0-9.-]+(?::\d+)?\/?#apple-health$/i.test(text)) return true;
+  return typeof window !== "undefined" && text.replace(/\/$/, "") === window.location.origin;
+}
 type Review = ReturnType<typeof prepare>;
 type Busy = "load" | "read" | "save";
 
@@ -94,6 +100,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
   const [state, setState] = useState<HealthState | null>(null), [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState<Busy | null>("load"), [blocked, setBlocked] = useState(false);
   const [manual, setManual] = useState(false), [date, setDate] = useState("");
+  const [setupDismissed, setSetupDismissed] = useState(false);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [auth, setAuth] = useState(false);
   const pasteBox = useRef<HTMLTextAreaElement>(null), filePicker = useRef<HTMLInputElement>(null);
   const lock = useRef(false), reviewHeading = useRef<HTMLHeadingElement>(null), feedback = useRef<HTMLDivElement>(null);
@@ -161,6 +168,12 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
       } catch {
         setManual(true); setError(uiText("Paste the shortcut result in the text box instead.")); return;
       }
+      if (isSetupLink(raw)) {
+        setSetupDismissed(true);
+        if (source === "manual" && pasteBox.current) pasteBox.current.value = "";
+        setError(uiText("You pasted the setup link. Run the shortcut on your iPhone, wait for it to finish, then paste again without copying the link."));
+        return;
+      }
       setReview(prepare(state, parseAppleHealth(raw)));
       setManual(false);
     } catch (cause) {
@@ -207,7 +220,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     </section> : <section className="health-panel ah-import">
       <div className="ah-intro">
         <div><h2>{uiText("Import from iPhone")}</h2>
-          <p>{uiText("Run the shortcut, then paste its result here to preview it.")}</p></div>
+          <p>{uiText("Run the shortcut on your iPhone. It copies the readings for you. Once it finishes, tap Paste and preview.")}</p></div>
         <button className="health-button primary" type="button" disabled={disabled} onClick={() => void read("clipboard")}>
           <ClipboardPaste aria-hidden size={18}/>{uiText("Paste and preview")}
         </button>
@@ -229,7 +242,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
           spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={uiText("Paste the text copied by the shortcut")}/>
         <button type="button" className="health-button" disabled={disabled} onClick={() => void read("manual")}>{uiText("Preview summary")}</button>
       </div>}
-      <Setup shortcutAction={shortcutAction} firstUse={!!state && !days.length}/>
+      <Setup shortcutAction={shortcutAction} firstUse={!!state && !days.length && !setupDismissed}/>
     </section>}
     {selected && !review && <section className="health-panel ah-history">
       <header>

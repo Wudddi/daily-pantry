@@ -8,7 +8,7 @@ export function GET() {
   const bytes = Uint8Array.from(atob(template.base64), char => char.charCodeAt(0));
   return new Response(bytes, { headers: {
     "Content-Type": "application/octet-stream",
-    "Content-Disposition": 'attachment; filename="Daily-Pantry-Health.shortcut"',
+    "Content-Disposition": 'attachment; filename="Daily-Pantry-Health-v2.shortcut"',
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
