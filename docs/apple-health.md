@@ -9,14 +9,17 @@ The shortcut contains no account identifier, token or built-in destination. The 
 ## How to interpret the values
 
 - Today and yesterday use Toronto dates. Today may be incomplete. The latest recorded weight for a day is converted to kg. A separately logged weight takes precedence in the chart.
-- Overlapping intervals for steps, active energy and exercise time are estimated, preferring Watch readings and then iPhone readings. Non-overlapping intervals still contribute. The shortcut cannot access the Health app's exact source priority. Compare the preview with Health on first use.
+- Overlapping steps are estimated, preferring Watch readings and then iPhone readings. Non-overlapping intervals still contribute.
+- V3 requests daily totals for active energy and exercise minutes from Shortcuts. Totals may differ from Health when sources overlap. Compare them with Health, then use **Check or adjust activity** to change or skip a value before confirming. Each imported day must retain at least one reading.
 - Sleep includes overlapping asleep stages only once and excludes in-bed and awake samples. Stages separated by up to 90 minutes share a wake date. The earlier night's value is omitted when the rolling query may have missed its start.
 - Exercise minutes cannot identify workouts or reconstruct sets. Keep detailed training records separately. Workout calories can already be included in active energy.
 - A new snapshot replaces fields for its date. A missing reading retains its prior value and original capture time. A repeated submission cannot add a second copy. No food or supplement records change.
 
 ## Integration
 
-If a previous shortcut is still processing individual readings, stop that run and install **Daily-Pantry-Health-v2.shortcut**. Wait for the new shortcut to finish before pasting. The setup link itself cannot be imported.
+Install **Daily-Pantry-Health-v3.shortcut**. Use **Sync all** for everyday imports. If an earlier version stopped near Active Calories, try **Active energy only**. If it still fails, use **Skip active energy** to import the other categories separately. A later energy-only import preserves those readings. Wait for the shortcut to finish before pasting. The setup link itself cannot be imported.
+
+V3 uses a `DP3|capture-time` header, one `|kind` per selected nonempty query and a final `|END`. The importer matches corresponding column lengths. There is no sample-count action. Daily energy and exercise blocks contain just the group start and value, without ending times or sources. A second total for the same metric and Toronto date fails validation. Weight, steps and sleep keep their v2 columns.
 
 The v2 shortcut retrieves properties in batches from each Health query. Its clipboard text starts with `DP2|capture-time`. Each `|kind|count` block contains newline-separated lists with a line containing just `|` between columns. Weight has start and value. Sleep has start, end and stage. Activity has start, end, value and source. The query units are kg, count, kcal and minutes. Times include an offset. The parser checks column lengths and the `|END` marker before offering a preview. Device labels only influence overlap priority when their count matches. The original `DP1|capture-time` row format still works. The import page also accepts a JSON daily snapshot or an array of one to seven snapshots. The following example is fictional.
 

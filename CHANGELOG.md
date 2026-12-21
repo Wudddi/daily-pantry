@@ -4,6 +4,9 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-21
 
+- Shortcut v3 requests active energy and exercise minutes by day and removes sample counting. It can run one category at a time or skip active energy if a query fails.
+- Added editable activity totals before confirmation. Partial imports preserve other saved readings, and duplicate activity totals for the same day are rejected.
+
 - Replaced individual iPhone sample loops with batch extraction in shortcut v2. The preview checks column counts and the end marker while still accepting the original format.
 - Pasting the setup URL now shows instructions to finish running the shortcut instead of a date-format error.
 

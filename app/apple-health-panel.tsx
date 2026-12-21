@@ -71,20 +71,37 @@ function Setup({ shortcutAction, firstUse }: { shortcutAction: ReactNode; firstU
             {url && <input aria-label={uiText("Select and copy this link")} readOnly value={url} onFocus={event => event.target.select()}/>}
           </div>
         </li>
-        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v2.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
+        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v3.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
           <div>{shortcutAction}</div>
         </li>
         <li>{uiText("Run it with the iPhone unlocked. Allow only the Health categories you want to share. Paste here within 5 minutes, before the clipboard result expires.")}</li>
       </ol>
-      <p>{uiText("Run the shortcut again if readings are missing. A locked phone can block Health access. Each import needs your confirmation.")}</p>
+      <p>{uiText("Choose Sync all for everyday use. If the shortcut stops, try Active energy only or Skip active energy. Each import needs your confirmation.")}</p>
     </div>
   </details>;
 }
 
-function prepare(state: HealthState, snapshots: AppleHealthSnapshot[]) {
+const activityFields = [
+  { key: "activeKcal", label: "Active energy (kcal)" },
+  { key: "exerciseMinutes", label: "Exercise minutes" },
+] as const;
+type ActivityKey = typeof activityFields[number]["key"];
+type ActivityInputs = Record<string, Partial<Record<ActivityKey, string>>>;
+
+function initialActivity(snapshots: AppleHealthSnapshot[]) {
+  const inputs: ActivityInputs = {};
+  for (const row of snapshots) {
+    for (const { key } of activityFields) {
+      if (row[key] != null) (inputs[row.date] ??= {})[key] = String(row[key]);
+    }
+  }
+  return inputs;
+}
+
+function prepare(state: HealthState, snapshots: AppleHealthSnapshot[], activity: ActivityInputs = {}, issues: Record<string, string> = {}) {
   const result = previewAppleHealth(state, snapshots);
   const dates = new Set(snapshots.map(day => day.date));
-  return { ...result, days: result.days.filter(day => dates.has(day.date)).reverse(), snapshots,
+  return { ...result, days: result.days.filter(day => dates.has(day.date)).reverse(), snapshots, activity, issues,
     revision: state.revision, operationId: crypto.randomUUID() };
 }
 
@@ -109,10 +126,39 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
   const index = selectedIndex < 0 ? days.length - 1 : selectedIndex;
   const selected = days[index];
   const disabled = !state || !!busy || blocked;
+  const editingActivity = review && Object.keys(review.activity).length > 0;
+  const invalid = review && Object.keys(review.issues).length > 0;
+
+  function adjust(date: string, field: ActivityKey, text: string) {
+    if (!review || !state || disabled || lock.current || review.activity[date]?.[field] === undefined) return;
+    const inputs = { ...review.activity[date], [field]: text };
+    const activity = { ...review.activity, [date]: inputs };
+    const issues = { ...review.issues };
+    delete issues[date];
+    try {
+      const snapshots = review.snapshots.map(row => {
+        if (row.date !== date) return row;
+        const next = { ...row };
+        for (const { key } of activityFields) {
+          const input = inputs[key]?.trim();
+          if (input === undefined) continue;
+          if (!input) { delete next[key]; continue; }
+          if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(input)) throw new Error("Enter a nonnegative number or leave the field blank.");
+          next[key] = Number(input.replace(",", "."));
+        }
+        if (!fields.some(({ key }) => next[key] != null)) throw new Error("Keep at least one reading for this day.");
+        return next;
+      });
+      setReview(prepare(state, snapshots, activity, issues));
+    } catch (cause) {
+      issues[date] = cause instanceof Error ? uiText(cause.message) : uiText("Check the daily totals.");
+      setReview({ ...review, activity, issues });
+    }
+  }
 
   // A refresh invalidates the reviewed revision. Always re-preview before retrying.
   async function request(submission?: Review) {
-    if (lock.current || (submission && (disabled || !submission.changedCount || submission.revision !== state?.revision))) return;
+    if (lock.current || (submission && (disabled || invalid || !submission.changedCount || submission.revision !== state?.revision))) return;
     lock.current = true;
     setBusy(submission ? "save" : "load"); setError(""); setNotice("");
     try {
@@ -139,7 +185,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
         setDate(submission.days[0].date); setReview(null);
         setNotice(uiText("Apple Health summary saved. Chat can read it when planning meals."));
       } else if (review) {
-        try { setReview(prepare(latest, review.snapshots)); }
+        try { setReview(prepare(latest, review.snapshots, review.activity, review.issues)); }
         catch (cause) {
           setReview(null);
           setError(cause instanceof Error ? uiText(cause.message) : uiText("Run the shortcut again and paste the new result."));
@@ -151,7 +197,8 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     } finally { setBusy(null); lock.current = false; }
   }
   useEffect(() => { void request(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
+  const reviewing = !!review;
+  useEffect(() => { if (reviewing) reviewHeading.current?.focus(); }, [reviewing]);
   useEffect(() => { if (error || notice) feedback.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
 
   // Keep raw input out of requests, storage and URLs. Clipboard reads always follow a tap.
@@ -174,7 +221,8 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
         setError(uiText("You pasted the setup link. Run the shortcut on your iPhone, wait for it to finish, then paste again without copying the link."));
         return;
       }
-      setReview(prepare(state, parseAppleHealth(raw)));
+      const snapshots = parseAppleHealth(raw);
+      setReview(prepare(state, snapshots, raw.trimStart().startsWith("DP3|") ? initialActivity(snapshots) : {}));
       setManual(false);
     } catch (cause) {
       setError(cause instanceof Error ? uiText(cause.message) : uiText("Run the shortcut again and paste the new result."));
@@ -200,20 +248,35 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     {busy === "load" && !state && <div className="health-sync" role="status"><Loader2 className="spin" aria-hidden size={18}/>{uiText("Loading health records…")}</div>}
     {review ? <section className="health-panel ah-review">
       <h2 tabIndex={-1} ref={reviewHeading}>{uiText("Review the daily summary")}</h2>
+      {editingActivity && <p className="ah-activity-note">{uiText("Daily activity totals come from Shortcuts. Multiple sources can affect totals. Check them against Apple Health.")}</p>}
       {review.days.map(day => <article key={day.date}>
         <header><h3>{day.date}</h3><span>{uiText("Read on ")}{clock(day.capturedAt)} · {uiText("Toronto time")}</span></header>
         <DayMetrics day={day} prior={days.find(item => item.date === day.date)}/>
+        {review.activity[day.date] && <details className="ah-activity">
+          <summary>{uiText("Check or adjust activity")}<ChevronDown size={16} aria-hidden/></summary>
+          <div>
+            {activityFields.map(({ key, label }) => review.activity[day.date][key] !== undefined && <label key={key}>
+              {uiText(label)}
+              <input type="text" inputMode="decimal" autoComplete="off" disabled={disabled}
+                aria-label={day.date + " " + uiText(label)} value={review.activity[day.date][key]}
+                onChange={event => adjust(day.date, key, event.target.value)}/>
+            </label>)}
+          </div>
+          <p>{uiText("Clear a field to skip it and keep any saved reading.")}</p>
+        </details>}
+        {review.issues[day.date] && <p className="ah-activity-error" role="alert">{day.date} · {review.issues[day.date]}</p>}
       </article>)}
-      <p>{uiText("Overlapping device readings are estimated and can differ from Apple Health. Sleep uses the wake date. Exercise minutes do not create workouts.")}</p>
+      <p>{editingActivity ? uiText("Sleep uses the wake date. Exercise minutes do not create workouts.")
+        : uiText("Overlapping device readings are estimated and can differ from Apple Health. Sleep uses the wake date. Exercise minutes do not create workouts.")}</p>
       {review.manualWeightDates.length > 0 && <p>{uiText("The weight chart keeps existing measurements for ")}{review.manualWeightDates.join(", ")}</p>}
       {review.manualTrainingDates.length > 0 && <p>{uiText("Exercise minutes can overlap existing training. Your sessions stay separate.")}</p>}
-      <p>{review.changedCount ? uiText("Only the daily summary is sent. New readings replace earlier values for that date. Missing readings keep their previous values.")
-        : uiText("This summary is already saved.")}</p>
+      {!invalid && <p>{review.changedCount ? uiText("Only the daily summary is sent. New readings replace earlier values for that date. Missing readings keep their previous values.")
+        : uiText("This summary is already saved.")}</p>}
       <footer>
         <button className="health-button" type="button" disabled={!!busy} onClick={() => { setReview(null); if (!blocked) setError(""); }}>
           {review.changedCount ? uiText("Cancel") : uiText("Back to summaries")}
         </button>
-        {review.changedCount > 0 && <button type="button" className="health-button primary" disabled={disabled} onClick={() => void request(review)}>
+        {review.changedCount > 0 && <button type="button" className="health-button primary" disabled={disabled || !!invalid} onClick={() => void request(review)}>
           <Check aria-hidden size={17}/>{busy === "save" ? uiText("Saving…") : uiText("Confirm import")}
         </button>}
       </footer>

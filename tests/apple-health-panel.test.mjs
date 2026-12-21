@@ -55,8 +55,9 @@ async function mount(t, {denyClipboard = false, conflict = false, auth = false} 
   function render(){ start(cells); tree=Panel({shortcutAction:'Install on iPhone'}); }
   render(); await tick(); render();
   const button = label => find(tree, el => el.type === 'button' && [el.props.children].flat().includes(label));
+  const activity = label => find(tree, el => el.type === 'input' && el.props['aria-label'] === label);
   return {
-    requests, button, get reads(){return reads;}, set clipboard(value){clipboard=value;},
+    requests, button, activity, get reads(){return reads;}, set clipboard(value){clipboard=value;},
     get text(){return renderToStaticMarkup(tree);},
     async click(label, twice=false){
       const action=button(label);
@@ -65,6 +66,7 @@ async function mount(t, {denyClipboard = false, conflict = false, auth = false} 
       await tick(); render();
     },
     paste(text){ find(tree,el=>el.type==='textarea').props.ref.current={value:text}; },
+    edit(label,value){ activity(label).props.onChange({target:{value}}); render(); },
   };
 }
 
@@ -75,6 +77,7 @@ test('the clipboard is read on demand and only confirmed daily aggregates reach 
   await panel.click('Paste and preview');
   assert.equal(panel.reads,1);
   assert.match(panel.text,/Review the daily summary/);
+  assert.doesNotMatch(panel.text,/Check or adjust activity/);
   assert.match(panel.text,/No reading/);
   assert.match(panel.text,/>0<\/dd>/);
   assert.match(panel.text,/7<small> h<\/small> 5<small> min<\/small>/);
@@ -101,6 +104,71 @@ test('the clipboard is read on demand and only confirmed daily aggregates reach 
   assert.match(panel.text,/Kept from /);
   assert.match(panel.text,/Previously 0/);
   assert.match(panel.text,/6,500/);
+});
+
+const activityText='DP3|2025-12-05T15:00:00Z\n|energy\n2025-12-05T05:00:00Z\n|\n123\n|END';
+const energyLabel='2025-12-05 Active energy (kcal)', exerciseLabel='2025-12-05 Exercise minutes';
+
+test('DP3 activity is optional, guarded when blank or invalid, and saved only after reviewing the adjusted totals',async t=>{
+  const panel=await mount(t,{conflict:true});
+  panel.clipboard='  '+activityText;
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/Check or adjust activity/);
+  assert.match(panel.text,/Multiple sources/);
+  assert.equal(panel.activity(energyLabel).props.value,'123');
+  assert.ok(!panel.activity(exerciseLabel));
+  assert.ok(!panel.button('Confirm import').props.disabled);
+  for(const input of ['-12','1.2.3','40000','']) {
+    panel.edit(energyLabel,input);
+    assert.ok(panel.button('Confirm import').props.disabled);
+    assert.match(panel.text,/role="alert"/);
+  }
+  assert.match(panel.text,/Keep at least one reading/);
+  panel.edit(energyLabel,'85.5');
+  assert.match(panel.text,/>85\.5<small>/);
+  assert.equal(panel.requests.length,1);
+  await panel.click('Confirm import');
+  await panel.click('Refresh and review');
+  assert.equal(panel.activity(energyLabel).props.value,'85.5');
+  await panel.click('Confirm import');
+  const payload=JSON.parse(panel.requests[3].body);
+  assert.equal(payload.snapshots[0].activeKcal,85.5);
+  assert.doesNotMatch(panel.requests[3].body,/DP3|exerciseMinutes/);
+  assert.match(panel.text,/summary saved/);
+});
+
+test('DP3 skips an individually cleared field and preserves prior saved readings while accepting zero',async t=>{
+  const panel=await mount(t);
+  panel.clipboard=raw({...sample,capturedAt:'2025-12-05T13:00:00Z'});
+  await panel.click('Paste and preview');
+  await panel.click('Confirm import');
+  panel.clipboard=activityText.replace('|END','|exercise\n2025-12-05T05:00:00Z\n|\n12\n|END');
+  await panel.click('Paste and preview');
+  assert.equal(panel.activity(exerciseLabel).props.value,'12');
+  panel.edit(energyLabel,'');
+  assert.match(panel.text,/Kept from /);
+  assert.match(panel.text,/>68\.4<small>/);
+  panel.edit(exerciseLabel,'0');
+  await panel.click('Confirm import');
+  const row=JSON.parse(panel.requests[2].body).snapshots[0];
+  assert.ok(!('activeKcal' in row));
+  assert.equal(row.exerciseMinutes,0);
+  assert.match(panel.text,/>68\.4<small>/);
+});
+
+test('DP3 edits stay attached to the selected day and cannot bypass a different invalid day',async t=>{
+  const panel=await mount(t);
+  panel.clipboard=activityText.replace('2025-12-05T05','2025-12-04T05:00:00Z\n2025-12-05T05').replace('\n123','\n200\n123');
+  const previous='2025-12-04 Active energy (kcal)';
+  await panel.click('Paste and preview');
+  panel.edit(previous,'');
+  panel.edit(energyLabel,'91,5');
+  assert.ok(panel.button('Confirm import').props.disabled);
+  assert.equal(panel.activity(energyLabel).props.value,'91,5');
+  panel.edit(previous,'185');
+  await panel.click('Confirm import');
+  const rows=JSON.parse(panel.requests[1].body).snapshots;
+  assert.deepEqual(rows.map(row=>[row.date,row.activeKcal]),[['2025-12-04',185],['2025-12-05',91.5]]);
 });
 
 test('the iPhone text is converted on device, excluding all source names and raw intervals from the request',async t=>{

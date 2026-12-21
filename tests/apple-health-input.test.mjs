@@ -14,6 +14,47 @@ const bulk = (...blocks) => ['DP2|' + at, ...blocks, '|END'].join('\r\n');
 const batch = (kind, ...columns) => '|' + kind + '|' + columns[0].length + '\n'
   + columns.map(column => column.join('\n')).join('\n|\n');
 
+const v3 = (...blocks) => ['DP3|' + at, ...blocks, '|END'].join('\n');
+const columns = (kind, ...lists) => '|' + kind + '\n' + lists.map(list=>list.join('\n')).join('\n|\n');
+
+test('v3 uses each daily activity total once, retaining time-based overlap handling for steps', () => {
+  const day='2025-06-21T04:00:00Z', prior='2025-06-20T04:00:00Z', previous='2025-06-19T04:00:00Z';
+  const from='2025-06-21T08:00:00-04:00', to='2025-06-21T09:00:00-04:00';
+  const result=parseAppleHealth(v3('',columns('energy',[day, prior, previous],['230.3 千卡','677','280']),
+    columns('exercise',[prior,day],['44','21 分钟']),columns('weight',[from],['72.1']),
+    columns('steps',[from,from],[to,to],['2,200','2,000'],['iPhone','Watch']),
+    columns('sleep',['2025-06-20T23:30:00-04:00'],[from],['核心睡眠'])));
+  const capturedAt='2025-06-21T19:00:00.000Z';
+  assert.deepEqual(result,[{date:'2025-06-20',capturedAt,activeKcal:677,exerciseMinutes:44},
+    {date:'2025-06-21',capturedAt,steps:2000,weightKg:72.1,activeKcal:230.3,exerciseMinutes:21,sleepMinutes:510}]);
+});
+
+test('v3 skip and energy-only imports preserve each other and never add the activity twice', () => {
+  const day='2025-06-21T04:00:00Z';
+  const energy=v3(columns('energy',[day],['252']));
+  const first=v3(columns('exercise',[day],['24']),columns('weight',[at],['75.5']));
+  const initial={schemaVersion:1,revision:0,measurements:[],sessions:[],events:[]};
+  const apply=(state, text)=>applyHealthMutation(state,{action:'import_apple_health',expectedRevision:state.revision,
+    operationId:'only-'+state.revision,snapshots:parseAppleHealth(text)});
+  const later=energy.replace('15:00:00','15:10:00');
+  const state=apply(apply(apply(initial,first),later),later.replace('15:10:00','15:20:00'));
+  assert.equal(state.appleHealth.length,1);
+  const [row]=state.appleHealth;
+  assert.deepEqual([row.activeKcal,row.exerciseMinutes,row.weightKg,row.steps],[252,24,75.5,null]);
+  assert.equal(row.earlierAsOf.weightKg,'2025-06-21T19:00:00.000Z');
+  assert.equal(row.earlierAsOf.exerciseMinutes,row.earlierAsOf.weightKg);
+});
+
+test('v3 rejects duplicate totals, missing values, broken delimiters and ungrouped blocks',()=>{
+  const day='2025-06-21T04:00:00Z';
+  const energy=columns('energy',[day],['100']);
+  for(const bad of [v3(energy,energy),v3(columns('energy',[day,at],['100','110'])),
+    v3(columns('exercise',[day],[])),v3(batch('energy',[day],['100'])),
+    v3(energy).replace('|END',''),v3(columns('energy',[day],[at],['123'],['Watch'])),
+    v3(columns('steps',[day],['123'])),v3(columns('weight',[day,at],['70'])),
+    bulk(energy)]) assert.throws(()=>parseAppleHealth(bad));
+});
+
 test('v2 typed columns preserve overlapping intervals, wake date, units and the latest weight', () => {
   const first = '2025-06-21T11:00:00Z', last = '2025-06-21T12:00:00Z';
   const days = parseAppleHealth(bulk(
@@ -47,8 +88,8 @@ test('v2 rejects a truncated result, mismatched values, unexpected sections or d
 
 test('the signed English and Chinese downloads retain the reviewed bytes', () => {
   const expected = {
-    en: '5c8765eb45fdf15358adc045aa057ffcbc1cb971285971a0a03581642b2db4bb',
-    'zh-CN': '6869917d100f2bd3b349bb60d02959fb608f35f2dbe4ac7428dab66c188871a9',
+    en: 'adb7fbd855f87ac69ccaae5d740d2ff8bf9673085d109f6a98b037c6d9fc906e',
+    'zh-CN': '86de305a60f6752a0a2eb99e5a8c2af7b35e1dd1b61e92d9e2ef8fc334469b5c',
   };
   for (const [lang, sha] of Object.entries(expected)) {
     const bytes = Buffer.from(templates[lang].base64, 'base64');
