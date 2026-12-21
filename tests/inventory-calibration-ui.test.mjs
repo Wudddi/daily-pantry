@@ -10,6 +10,7 @@ import { previewFoodBalanceReconciliation } from '../lib/food-balance-reconcilia
 let source=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
 source=source.replace('import HealthRecords, { LimitedTextarea } from "./health-records";','import React from "react"; const HealthRecords=()=>null; const LimitedTextarea=(props:any)=>React.createElement("textarea",props);');
 source=source.replace('import DietRecords from "./diet-records";','const DietRecords=()=>null;').replace(/import\s+["'][^"']+\.css["'];?/g,'');
+source = source.replace('import AppleHealthPanel from "./apple-health-panel";', 'const AppleHealthPanel=()=>null;').replace('import ShortcutInstall from "./shortcut-install";', 'const ShortcutInstall=()=>null;');
 source+='\nexport {FoodRow,CalibrateModal,IntentModal,PlanningIntentFields,foodBalanceCalibrationPayload,FoodReviewCenter,EventList};';
 function compile(react=import.meta.resolve('react')){
  const output=ts.transpileModule(source,{fileName:'inventory-calibration.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;

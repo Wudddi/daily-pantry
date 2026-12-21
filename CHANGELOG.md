@@ -2,6 +2,12 @@
 
 This log records application changes. Private inventory, health records and audit events are not release notes and are not published here.
 
+## 2026-12-21
+
+- Added a signed iPhone shortcut and an Apple Health page with on-device preview of weight, steps, active energy, exercise minutes and sleep. The user confirms the daily totals before saving.
+- Repeated imports update the same Toronto date. Missing values retain their previous reading times. Overlapping device intervals count once, and stale updates require review.
+- Meal planning and weight trends include imported readings. Manual weights take precedence and exercise minutes stay separate from training sets, food intake and stock settlement.
+
 ## 2026-12-16
 
 - A full menu save can restore an unused cancellation for today or a future date in Toronto under its original ID. Actual intake, supplement reports, historical days, pending drafts and stock settlements stay protected. Restoration changes no inventory.

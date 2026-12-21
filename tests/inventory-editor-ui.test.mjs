@@ -11,6 +11,7 @@ let source = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8')
 source = source.replace('import HealthRecords, { LimitedTextarea } from "./health-records";', 'import React from "react"; const HealthRecords=()=>null; const LimitedTextarea=(props:any)=>React.createElement("textarea",props);');
 source = source.replace('import DietRecords from "./diet-records";', 'const DietRecords=()=>null;');
 source = source.replace(/import\s+["'][^"']+\.css["'];?/g, '');
+source = source.replace('import AppleHealthPanel from "./apple-health-panel";', 'const AppleHealthPanel=()=>null;').replace('import ShortcutInstall from "./shortcut-install";', 'const ShortcutInstall=()=>null;');
 source += '\nexport {FoodModal, RestockModal, FoodRow, PlanningIntentFields};';
 let compiled = ts.transpileModule(source, { fileName:'inventory-editors.tsx', compilerOptions:{ jsx:ts.JsxEmit.ReactJSX, module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ES2022 } }).outputText;
 compiled = compiled.replace(/(?<=^import[^;\n]*\s)from\s+(["'])([^"']+)\1/gm, (_match,_quote,specifier) => 'from '+JSON.stringify(specifier.startsWith('@/')?new URL('../'+specifier.slice(2),import.meta.url).href:import.meta.resolve(specifier)));

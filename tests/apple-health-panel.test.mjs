@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import { applyHealthMutation } from '../lib/health.mjs';
+
+// Exercise the panel's callbacks without a browser, storage, a phone or a running server.
+const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+const hooks = moduleUrl(`
+let cells, i;
+export function start(store){cells=store; i=0}
+export function useState(value){
+  const k=i++;
+  if(!(k in cells)) cells[k]=value;
+  return [cells[k], next=>cells[k]=next];
+}
+export function useRef(value){return cells[i++]??={current:value}}
+export function useEffect(fn,deps){const k=i++; if(!deps.length && !cells[k]){ cells[k]=true; fn() }}
+`);
+const { start } = await import(hooks);
+const source = await readFile(new URL('../app/apple-health-panel.tsx', import.meta.url), 'utf8');
+const output = ts.transpileModule(source, { fileName: 'apple-health-panel.tsx',
+  compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+}).outputText.replace(/^import ["'][^"']+\.css["'];?/gm,'')
+  .replace(/(?<=^import[^\n]*)from\s+(["'])([^"']+)\1/gm, (_match, _quote, specifier) => 'from ' + JSON.stringify(
+    specifier === 'react' ? hooks :
+    specifier.startsWith('@/') ? new URL('../' + specifier.slice(2), import.meta.url).href : import.meta.resolve(specifier)));
+const { default: Panel } = await import(moduleUrl(output));
+const sample = {date:'2025-12-05', capturedAt:'2025-12-05T15:00:00Z', weightKg:68.5, steps:0, sleepMinutes:425, activeKcal:68.4};
+const raw = (row = sample) => JSON.stringify(row);
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const find = (node, fn) => Array.isArray(node) ? node.map(child => find(child, fn)).find(Boolean)
+  : !node?.props ? null : fn(node) ? node : find(node.props.children,fn);
+async function mount(t, {denyClipboard = false, conflict = false, auth = false} = {}) {
+  const cells = [], requests = [];
+  let state = {schemaVersion:1, revision:4, measurements:[], sessions:[], events:[], operationIds:[], updatedAt:sample.capturedAt};
+  let tree, reads=0, clipboard=raw();
+  const descriptor = Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async readText(){
+    reads++;
+    if(denyClipboard) throw Error('Denied');
+    return clipboard;
+  }}});
+  t.after(()=>{ if(descriptor) Object.defineProperty(navigator,'clipboard',descriptor); else delete navigator.clipboard; });
+  t.mock.method(globalThis,'fetch',async (url, options) => {
+    requests.push({url, ...options});
+    if(auth) return Response.json({error:'Sign in'}, {status:401});
+    if(options.method === 'POST') {
+      if(conflict) { state.revision++; conflict=false; return Response.json({}, {status:409}); }
+      state = applyHealthMutation(state,JSON.parse(options.body));
+    }
+    return Response.json({state});
+  });
+  function render(){ start(cells); tree=Panel({shortcutAction:'Install on iPhone'}); }
+  render(); await tick(); render();
+  const button = label => find(tree, el => el.type === 'button' && [el.props.children].flat().includes(label));
+  return {
+    requests, button, get reads(){return reads;}, set clipboard(value){clipboard=value;},
+    get text(){return renderToStaticMarkup(tree);},
+    async click(label, twice=false){
+      const action=button(label);
+      assert.ok(action,'Missing button '+label); assert.ok(!action.props.disabled,label);
+      action.props.onClick(); if(twice) action.props.onClick();
+      await tick(); render();
+    },
+    paste(text){ find(tree,el=>el.type==='textarea').props.ref.current={value:text}; },
+  };
+}
+
+test('the clipboard is read on demand and only confirmed daily aggregates reach the health endpoint once',async t=>{
+  const panel=await mount(t);
+  assert.equal(panel.reads,0);
+  assert.match(panel.text,/Install on iPhone/);
+  await panel.click('Paste and preview');
+  assert.equal(panel.reads,1);
+  assert.match(panel.text,/Review the daily summary/);
+  assert.match(panel.text,/No reading/);
+  assert.match(panel.text,/>0<\/dd>/);
+  assert.match(panel.text,/7<small> h<\/small> 5<small> min<\/small>/);
+  assert.equal(panel.requests.length,1);
+  await panel.click('Cancel');
+  assert.equal(panel.requests.length,1);
+  await panel.click('Paste and preview');
+  await panel.click('Confirm import',true);
+  assert.equal(panel.requests.length,2);
+  assert.ok(panel.requests.every(call=>call.url==='/api/health'));
+  const payload=JSON.parse(panel.requests[1].body);
+  assert.equal(payload.expectedRevision,4);
+  assert.equal(payload.action,'import_apple_health');
+  assert.equal(payload.snapshots.length,1);
+  assert.equal(payload.snapshots[0].weightKg,sample.weightKg);
+  assert.equal(payload.snapshots[0].steps,0);
+  assert.match(panel.text,/Apple Health summary saved/);
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/already saved/);
+  assert.ok(!panel.button('Confirm import'));
+  await panel.click('Back to summaries');
+  panel.clipboard=raw({date:sample.date,capturedAt:'2025-12-05T18:00:00Z',steps:6500});
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/Kept from /);
+  assert.match(panel.text,/Previously 0/);
+  assert.match(panel.text,/6,500/);
+});
+
+test('the iPhone text is converted on device, excluding all source names and raw intervals from the request',async t=>{
+  const panel=await mount(t);
+  panel.clipboard='DP1|2025-12-05T15:00:00.000Z\nsteps|2025-12-05T12:31:00.000Z|2025-12-05T12:33:00.000Z|100|example-device|count';
+  await panel.click('Paste and preview');
+  assert.equal(panel.requests.length,1);
+  assert.doesNotMatch(panel.text,/example-device/);
+  await panel.click('Confirm import');
+  assert.equal(JSON.parse(panel.requests[1].body).snapshots[0].steps,100);
+  assert.doesNotMatch(panel.requests[1].body,/DP1|example-device|12:31|12:33/);
+});
+
+test('denied clipboard access allows native paste, partial summaries and conflict recovery with another review', async t=>{
+  const panel=await mount(t,{denyClipboard:true,conflict:true});
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/textarea/);
+  panel.paste(raw({...sample,steps:-1}));
+  await panel.click('Preview summary');
+  assert.ok(!panel.button('Confirm import'));
+  panel.paste(raw());
+  await panel.click('Preview summary');
+  await panel.click('Confirm import');
+  assert.match(panel.text,/changed elsewhere/);
+  assert.ok(panel.button('Confirm import').props.disabled);
+  await panel.click('Refresh and review');
+  assert.match(panel.text,/Review the daily summary/);
+  assert.equal(panel.requests.length,3);
+  await panel.click('Confirm import');
+  assert.equal(JSON.parse(panel.requests[3].body).expectedRevision,5);
+  assert.match(panel.text,/summary saved/);
+});
+
+test('unauthenticated readers cannot import or auto-read the clipboard', async t=>{
+  const panel=await mount(t,{auth:true});
+  assert.match(panel.text,/Sign in and retry/);
+  assert.ok(panel.button('Paste and preview').props.disabled);
+  assert.equal(panel.reads,0);
+  assert.equal(panel.requests.length,1);
+});

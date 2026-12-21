@@ -1,5 +1,6 @@
 export function mealPlanningHealthContext(state: unknown): {
   available: true; revision: number; format: string; summary: Record<string, unknown>;
+  appleHealth: ReturnType<typeof import('./apple-health.mjs').appleHealthBrief>;
   recentCompletedSessions: Record<string, unknown>[]; omittedSessionCount: number;
   truncated: boolean; charBudget: number; detailsTool: string; instructions: string;
 };

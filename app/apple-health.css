@@ -1,0 +1,106 @@
+.apple-health {
+  min-width: 0;
+  max-width: 1060px;
+  overflow-wrap: anywhere;
+  --ah-muted: #5d725d;
+}
+.apple-health .health-heading { display: grid; grid-template-columns: minmax(0, 1fr) 44px; }
+.apple-health .health-heading > button { width: 44px; padding: 0; }
+.apple-health .health-heading p { color: var(--ah-muted); }
+.apple-health .health-button { white-space: normal; font-size: 14px; }
+.apple-health .health-panel h2 { font-size: 19px; font-weight: 600; color: var(--health-ink); }
+.apple-health .health-panel p { color: var(--ah-muted); font-size: 14px; margin: 5px 0 0; }
+.ah-import { padding-bottom: 7px; }
+.ah-intro, .ah-history > header, .ah-review article > header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ah-intro .health-button { min-width: 180px; }
+.ah-options, .ah-review footer, .ah-guide li > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.ah-options { gap: 0 18px; }
+.ah-options .health-button { padding: 6px 0; color: #456347; }
+.ah-manual { display: grid; justify-items: end; gap: 8px; margin: 4px 0 16px; }
+.apple-health .ah-manual textarea, .apple-health .ah-guide input {
+  width: 100%;
+  resize: vertical;
+  padding: 10px 12px;
+  font-size: 16px;
+  border-radius: 9px;
+  border: 1px solid #c7d6c2;
+  background: white;
+}
+.ah-setup { border-top: 1px solid var(--health-border); margin-top: 9px; }
+.ah-setup > summary {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px 0;
+  list-style: none;
+  color: #466740;
+  cursor: pointer;
+  font-weight: 500;
+}
+.ah-setup > summary::-webkit-details-marker { display: none; }
+.ah-setup > summary svg:last-child { margin-left: auto; }
+.ah-setup[open] > summary svg:last-child, .ah-options [aria-expanded=true] svg { transform: rotate(180deg); }
+.ah-guide { padding-bottom: 14px; }
+.ah-guide ol { list-style: decimal; margin: 0 0 12px; padding-left: 22px; }
+.ah-guide li { padding: 5px 0 7px 4px; }
+.ah-guide li::marker { color: #416143; font-weight: 600; }
+.ah-guide li > div { font-size: 14px; }
+.ah-review article { margin: 14px 0; }
+.ah-review article > header { gap: 4px 14px; }
+.ah-review article h3, .ah-history header time { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ah-review article > header span { font-size: 13px; color: var(--ah-muted); }
+.ah-review footer { justify-content: flex-end; margin-top: 18px; }
+.ah-history header > div { display: inline-flex; align-items: center; gap: 10px; }
+.ah-history button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--health-border); border-radius: 9px; }
+.ah-history button:enabled:hover { background: #edf4e7; }
+.ah-metrics {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  border: 1px solid var(--health-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--health-border);
+  gap: 1px;
+  margin: 12px 0;
+}
+.ah-metrics > div { padding: 14px; background: #f7faf3; min-width: 0; }
+.ah-metrics dt { display: flex; align-items: center; gap: 6px; color: var(--ah-muted); font-size: 14px; line-height: 1.4; }
+.ah-metrics dd { font-size: 23px; line-height: 1.45; color: #2c5136; font-variant-numeric: tabular-nums; font-weight: 600; margin: 8px 0 0; }
+.ah-metrics small, .ah-metrics .ah-unknown, .ah-metrics dd.ah-earlier {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ah-muted);
+  overflow-wrap: anywhere;
+}
+@media(max-width:1080px) {
+  .ah-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ah-metrics > div:last-child { grid-column: 1/-1; }
+  .ah-metrics > div:last-child dt { display: inline-flex; align-items: center; margin-right: 12px; }
+  .ah-metrics > div:last-child dd { display: inline-block; margin: 0 12px 0 0; }
+}
+@media(max-width:680px) {
+  .apple-health .health-heading { align-items: start; }
+  .apple-health .health-heading > button { margin-top: 22px; }
+  .ah-metrics > div { padding: 12px; }
+  .ah-metrics dd { font-size: 22px; margin-top: 4px; }
+  .ah-import { padding-bottom: 6px; }
+  .ah-setup { margin-top: 3px; }
+  .ah-intro .health-button, .ah-manual .health-button { width: 100%; }
+  .ah-review footer { gap: 8px; }
+  .ah-review footer .health-button { flex: 1 0 auto; padding: 10px; }
+  .ah-options { gap: 0 15px; justify-content: space-between; }
+  .ah-options .health-button { gap: 6px; }
+}

@@ -9,11 +9,12 @@ import { BODY_PARTS, classifyExercise, filterSessionsByBodyPart, groupExercises,
 import { weightStats, type WeightStats } from "@/lib/weight-stats.mjs";
 import TrainingCalendar from "./training-calendar";
 import WeightChart from "./weight-chart";
+import { effectiveMeasurements } from "@/lib/apple-health.mjs";
 import "./health.css";
 
 type HealthView = "weight" | "training";
 type HealthAction = "upsert_measurement" | "archive_measurement" | "upsert_session" | "archive_session";
-const sourceLabels = { manual: uiText("Manual entry"), user_note: uiText("Notes import"), chat: uiText("Chat record") };
+const sourceLabels = { apple_health: uiText("Apple Health"), manual: uiText("Manual entry"), user_note: uiText("Notes import"), chat: uiText("Chat record") };
 const setKinds = { unknown: uiText("Unspecified"), warmup: uiText("Warm-up set"), working: uiText("Working set"), drop: uiText("Drop set") };
 const loadBases = { unknown: uiText("Unspecified"), single_hand: uiText("Per hand"), total: uiText("Total load"), machine: uiText("Machine label"), bodyweight: uiText("Bodyweight") };
 const displayNumber = (value: number | null | undefined, digits = 2) => value == null ? "—" : new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: digits }).format(value);
@@ -100,7 +101,7 @@ export default function HealthRecords({ view }: { view: HealthView }) {
   }
   const state = data?.state;
   const measurements = useMemo(() => (state?.measurements ?? []).filter(entry => showArchived || !entry.archived).toSorted((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)), [state, showArchived]);
-  const weightProgress = useMemo(() => weightStats(state?.measurements ?? []), [state]);
+  const weightProgress = useMemo(() => weightStats(effectiveMeasurements(state)), [state]);
   const activeWeights = weightProgress.points;
   const years = [...new Set((state?.measurements ?? []).map(entry => entry.date.slice(0, 4)))].sort().reverse();
   const filteredMeasurements = measurements.filter(entry => year === "all" || entry.date.startsWith(year));
@@ -178,6 +179,7 @@ export default function HealthRecords({ view }: { view: HealthView }) {
     {notice && <div className="health-notice" role="status"><Check size={17}/>{notice}<button aria-label={uiText("Dismiss notice")} onClick={() => setNotice("")}><X size={16}/></button></div>}
     {!data ? <section className="health-panel health-loading">{loading ? <><Loader2 size={28} className="spin"/><h2>{uiText("Loading your records")}</h2></> : <><Scale size={30}/><h2>{uiText("Health records have not loaded successfully")}</h2><p>{uiText("Records will appear after a successful refresh. A failed read is not treated as an empty history.")}</p><button className="health-button" onClick={() => void load()}>{uiText("Retry loading")}</button></>}</section> : view === "weight" ? <>
       <WeightSummary progress={weightProgress}/>
+      {state?.appleHealth?.some(day=>day.weightKg!==null) && <p className="health-sync">{uiText("Trends include Apple Health. Your own weigh-ins take priority on the same day. Imported readings appear under Apple Health.")}</p>}
       <section className="health-panel health-chart-panel"><div className="health-section-heading"><div><h2>{uiText("Weight trend")}</h2><p>{uiText("Each point is a measurement. Missing days are not filled; gaps over 7 days are not connected.")}</p></div><div className="health-segmented" aria-label={uiText("Trend time range")}>{(["30", "90", "all"] as const).map(value => <button key={value} aria-pressed={range === value} className={range === value ? "selected" : ""} onClick={() => setRange(value)}>{value === "all" ? uiText("All") : value + uiText(" days")}</button>)}</div></div><WeightChart measurements={activeWeights} range={range}/></section>
       <WeightComparisons progress={weightProgress}/>
       <section className="health-panel"><div className="health-section-heading"><div><h2>{uiText("Measurement details")}</h2><p>{uiText("Newest measurements first. Original text and notes are retained.")}</p></div><div className="health-list-filters"><label>{uiText("Year")}<select value={year} onChange={event => { setYear(event.target.value); setMeasurementPage(1); }}><option value="all">{uiText("All years")}</option>{years.map(value => <option key={value}>{value}</option>)}</select></label><label className="health-check"><input type="checkbox" checked={showArchived} onChange={event => { setShowArchived(event.target.checked); setMeasurementPage(1); }}/>{uiText("Show archived")}</label></div></div>
