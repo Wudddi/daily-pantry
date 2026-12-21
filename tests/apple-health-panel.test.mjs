@@ -32,9 +32,9 @@ const raw = (row = sample) => JSON.stringify(row);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const find = (node, fn) => Array.isArray(node) ? node.map(child => find(child, fn)).find(Boolean)
   : !node?.props ? null : fn(node) ? node : find(node.props.children,fn);
-async function mount(t, {denyClipboard = false, conflict = false, auth = false} = {}) {
+async function mount(t, {denyClipboard = false, conflict = false, auth = false, measurements = []} = {}) {
   const cells = [], requests = [];
-  let state = {schemaVersion:1, revision:4, measurements:[], sessions:[], events:[], operationIds:[], updatedAt:sample.capturedAt};
+  let state = {schemaVersion:1, revision:4, measurements, sessions:[], events:[], operationIds:[], updatedAt:sample.capturedAt};
   let tree, reads=0, clipboard=raw();
   const descriptor = Object.getOwnPropertyDescriptor(navigator,'clipboard');
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async readText(){
@@ -117,6 +117,72 @@ const energyLabel='2025-12-05 Active energy (kcal)', exerciseLabel='2025-12-05 E
 const stageRows='|sleep\n2025-12-05T06:00:00Z\n|\n2025-12-05T08:00:00Z\n|\nTest stage\n|END';
 const mixedSleep=activityText.replace('|END',stageRows);
 const onlySleep='DP3|2025-12-05T15:00:00Z\n'+stageRows;
+const fill='DP5|2025-12-05T15:00:00Z|week|weight exercise\n|weight\n2025-12-05T10:00:00Z\n|\n68\n|END';
+
+test('DP5 shows missing and out-of-range readings without creating an empty upload', async t=>{
+  const panel=await mount(t);
+  assert.match(panel.text,/Daily-Pantry-Health-v5.shortcut/);
+  assert.match(panel.text,/Sync all/);
+  assert.match(panel.text,/within 5 minutes to recover/);
+  panel.clipboard=fill.replace('2025-12-05T10','2025-11-28T10');
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/No readings to import/);
+  assert.match(panel.text,/outside the selected dates in Toronto/);
+  assert.match(panel.text,/The shortcut returned no readings/);
+  assert.match(panel.text,/Fill weight and exercise \(7 days\)/);
+  assert.doesNotMatch(panel.text,/already saved/);
+  assert.ok(!panel.button('Confirm import'));
+  await panel.click('Cancel');
+  panel.clipboard=fill.split('\n')[0]+'\n|PAUSE:weight';
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/weight query stopped first/);
+  assert.match(panel.text,/check read access for Shortcuts/);
+  assert.ok(!panel.button('Confirm import'));
+  await panel.click('Cancel');
+  panel.clipboard=fill.replace('|END','|PAUSE:exercise');
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/shortcut stopped before this reading/);
+  assert.match(panel.text,/Exercise minutes only \(7 days\)/);
+  assert.doesNotMatch(panel.text,/outside the selected dates/);
+  assert.equal(panel.requests.length,1);
+  await panel.click('Confirm import');
+  assert.equal(JSON.parse(panel.requests[1].body).snapshots[0].weightKg,68);
+  assert.doesNotMatch(panel.requests[1].body,/DP5|exercise|coverage|interrupted/);
+  assert.doesNotMatch(panel.text,/shortcut stopped before this reading/);
+});
+
+test('DP5 retains coverage, independent weights and edits through stage decisions and refresh',async t=>{
+  const measurements=[
+    {date:sample.date,weightKg:71.25,source:'manual'},
+    {date:sample.date,weightKg:85,archived:true},
+    {date:'2025-12-04',weightKg:93},
+  ];
+  const panel=await mount(t,{measurements,conflict:true});
+  panel.clipboard=mixedSleep.replace('DP3','DP5').replace('15:00:00Z','15:00:00Z|daily|energy sleep weight');
+  await panel.click('Paste and preview');
+  assert.match(panel.text,/Separate manual entry · 71.25/);
+  assert.doesNotMatch(panel.text,/85<small>|93<small>/);
+  panel.classify('Test stage','asleep');
+  panel.edit(energyLabel,'81.5');
+  await panel.click('Confirm import');
+  await panel.click('Refresh and review');
+  assert.match(panel.text,/Skipped by the selected shortcut/);
+  assert.match(panel.text,/The shortcut returned no readings/);
+  assert.equal(panel.activity(energyLabel).props.value,'81.5');
+  await panel.click('Confirm import');
+  for (const call of panel.requests.filter(r=>r.body)) {
+    assert.doesNotMatch(call.body,/71.25|weightKg|coverage|skipped|missing|Test stage/);
+    assert.equal(JSON.parse(call.body).snapshots[0].sleepMinutes,120);
+  }
+  assert.match(panel.text,/Separate manual entry · 71.25/);
+  assert.match(panel.text,/How to fill missing readings/);
+  panel.clipboard=fill.replace('15:00:00Z','18:00:00Z').replace('|END','|exercise\n2025-12-05T05:00:00Z\n|\n12\n|END');
+  await panel.click('Paste and preview');
+  assert.equal(panel.activity(exerciseLabel).props.value,'12');
+  assert.doesNotMatch(panel.text,/Separate manual entry|How to fill missing readings/);
+  await panel.click('Confirm import');
+  assert.doesNotMatch(panel.text,/Separate manual entry|How to fill missing readings/);
+});
 
 test('an unknown stage skips all sleep, preserves saved values and sends no raw data or classification', async t=>{
   const panel=await mount(t);
@@ -325,6 +391,13 @@ test('native paste also detects the copied page address in both locales', async 
   assert.match(panel.text,/不要再次复制链接/);
   assert.ok(!panel.button('确认导入'));
   assert.equal(panel.requests.length,1);
+  panel.paste(fill.replace('|END','|PAUSE:exercise'));
+  await panel.click('预览摘要');
+  assert.match(panel.text,/快捷指令中断/);
+  assert.match(panel.text,/仅锻炼分钟（近7天）/);
+  assert.ok(panel.button('确认导入'));
+  await panel.click('取消');
+  await panel.click('手动粘贴');
   panel.paste(raw());
   await panel.click('预览摘要');
   assert.ok(panel.button('确认导入'));

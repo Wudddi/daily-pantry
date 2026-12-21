@@ -4,6 +4,8 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-21
 
+- Added a signed v5 iPhone shortcut with seven-day weight and exercise imports, individual retries and local checkpoints before each of those two queries. The preview distinguishes skipped, interrupted, out-of-window and missing readings. Saved and preview summaries label separately logged weights when Apple Health has no weight for that date.
+
 - Recognize additional Simplified and Traditional Chinese sleep stages and HealthKit names. Unrecognized stages now leave existing sleep untouched while other readings can be reviewed. Users can classify unfamiliar labels locally for a single import.
 
 - Fixed the iPhone shortcut's exercise query by using the stored Exercise Time type with its default unit. V4 can skip exercise or both activity queries, then fill in missing metrics with a separate import.

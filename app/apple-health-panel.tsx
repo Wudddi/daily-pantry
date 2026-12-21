@@ -6,7 +6,7 @@ import {
   FileText, Flame, Footprints, Loader2, Moon, RefreshCw, Scale, Smartphone,
 } from "lucide-react";
 import { previewAppleHealth, validateAppleHealthStore } from "@/lib/apple-health.mjs";
-import { parseAppleHealthImport } from "@/lib/apple-health-input.mjs";
+import { parseAppleHealthImport, type ShortcutCoverage, type ShortcutReading } from "@/lib/apple-health-input.mjs";
 import type { AppleHealthDay, AppleHealthMetrics, AppleHealthSnapshot, HealthResponse, HealthState } from "@/lib/health-types";
 import { uiLocale, uiText } from "@/lib/ui-language.mjs";
 import "./health.css";
@@ -35,18 +35,51 @@ function amount(key: keyof AppleHealthMetrics, value: number, unit: string) {
   return <>{value.toLocaleString(uiLocale(), { maximumFractionDigits: 2 })}{unit && <small>{uiText(unit)}</small>}</>;
 }
 
-function DayMetrics({ day, prior }: { day: AppleHealthDay; prior?: AppleHealthDay }) {
+function DayMetrics({ day, prior, measurements }: { day: AppleHealthDay; prior?: AppleHealthDay; measurements?: HealthState["measurements"] }) {
+  const manual = day.weightKg == null ? measurements?.findLast(row =>
+    !row.archived && row.source !== "apple_health" && row.date === day.date && row.weightKg != null)?.weightKg : null;
   return <dl className="ah-metrics">
     {fields.map(({ key, label, icon: Icon, unit }) => {
       const value = day[key], previous = prior?.[key], earlier = day.earlierAsOf?.[key];
       return <div key={key}>
         <dt><Icon aria-hidden size={16}/>{uiText(label)}</dt>
         <dd>{value === null ? <span className="ah-unknown">{uiText("No reading")}</span> : amount(key, value, unit)}</dd>
+        {key === "weightKg" && manual != null && <dd className="ah-earlier">{uiText("Separate manual entry · ")}{amount(key, manual, unit)}</dd>}
         {earlier ? <dd className="ah-earlier">{uiText("Kept from ")}<time dateTime={earlier}>{clock(earlier)}</time></dd>
           : previous != null && previous !== value && <dd className="ah-earlier">{uiText("Previously ")}{amount(key, previous, unit)}</dd>}
       </div>;
     })}
   </dl>;
+}
+
+function FillHelp({ weight, exercise, expanded = false }: { weight: boolean; exercise: boolean; expanded?: boolean }) {
+  if (!weight && !exercise) return null;
+  return <details className="ah-fill" open={expanded}>
+    <summary>{uiText("How to fill missing readings")}<ChevronDown size={16} aria-hidden/></summary>
+    <p>{uiText("Check the readings for that date in Health. Under your profile, open Apps and check read access for Shortcuts.")}
+      {" "}{weight && exercise ? uiText("Run “Fill weight and exercise (7 days)” and paste the result here.")
+        : weight ? uiText("Run “Weight only (7 days)” and paste the result here.")
+          : uiText("Run “Exercise minutes only (7 days)” and paste the result here.")}</p>
+  </details>;
+}
+
+function Coverage({ coverage, empty }: { coverage: ShortcutCoverage; empty: boolean }) {
+  const reason: Record<Exclude<ShortcutReading, "received">, string> = {
+    skipped: "Skipped by the selected shortcut option.",
+    missing: "The shortcut returned no readings.",
+    outside: "Readings fall outside the selected dates in Toronto.",
+    interrupted: "The shortcut stopped before this reading was available.",
+  };
+  const { weight, exercise } = coverage;
+  if (weight === "received" && exercise === "received") return null;
+  return <div className="ah-coverage" role="status">
+    {empty && <strong>{uiText("No readings to import. Nothing was saved.")}</strong>}
+    {weight !== "received" && <p><b>{uiText("Body weight")}</b> · {uiText(reason[weight])}</p>}
+    {exercise !== "received" && <p><b>{uiText("Exercise minutes")}</b> · {exercise === "interrupted" && weight === "interrupted"
+      ? uiText("The weight query stopped first. Try “Exercise minutes only (7 days)” separately.")
+      : uiText(reason[exercise])}</p>}
+    <FillHelp weight={weight !== "received"} exercise={exercise !== "received"} expanded={empty}/>
+  </div>;
 }
 
 function Setup({ shortcutAction, firstUse }: { shortcutAction: ReactNode; firstUse: boolean }) {
@@ -71,12 +104,13 @@ function Setup({ shortcutAction, firstUse }: { shortcutAction: ReactNode; firstU
             {url && <input aria-label={uiText("Select and copy this link")} readOnly value={url} onFocus={event => event.target.select()}/>}
           </div>
         </li>
-        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v4.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
+        <li>{uiText("Tap the download button in Safari on your iPhone. Open Daily-Pantry-Health-v5.shortcut in Safari Downloads or Files → Downloads. Review the actions, enter the optional link and add the shortcut.")}
           <div>{shortcutAction}</div>
         </li>
-        <li>{uiText("Run it with the iPhone unlocked. Allow only the Health categories you want to share. Paste here within 5 minutes, before the clipboard result expires.")}</li>
+        <li>{uiText("Unlock your iPhone and choose “Sync all” for today and yesterday. Allow only the Health categories you want to share. Paste here within 5 minutes.")}</li>
       </ol>
-      <p>{uiText("For a missing exercise sample, choose Skip exercise minutes. You can add it later with Exercise minutes only. Choose Weight, steps and sleep to skip both activity queries.")}</p>
+      <p>{uiText("Choose “Skip exercise minutes” only if you want to omit exercise. To skip active energy too, choose “Weight, steps and sleep”.")}</p>
+      <p>{uiText("For the past week, choose “Fill weight and exercise (7 days)”, “Weight only (7 days)” or “Exercise minutes only (7 days)”.")}</p>
     </div>
   </details>;
 }
@@ -137,6 +171,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
   const [manual, setManual] = useState(false), [date, setDate] = useState("");
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [sleep, setSleep] = useState<SleepReview | null>(null);
+  const [coverage, setCoverage] = useState<ShortcutCoverage>();
   const sleepSource = useRef("");
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [auth, setAuth] = useState(false);
   const pasteBox = useRef<HTMLTextAreaElement>(null), filePicker = useRef<HTMLInputElement>(null);
@@ -152,7 +187,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
 
   function closeReview() {
     sleepSource.current = "";
-    setSleep(null); setReview(null);
+    setSleep(null); setCoverage(undefined); setReview(null);
   }
 
   function classify(label: string, choice: string) {
@@ -267,8 +302,9 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
         setError(uiText("You pasted the setup link. Run the shortcut on your iPhone, wait for it to finish, then paste again without copying the link."));
         return;
       }
-      const { snapshots, unrecognizedSleep } = parseAppleHealthImport(raw);
-      setReview(prepare(state, snapshots, raw.trimStart().startsWith("DP3|") ? initialActivity(snapshots) : {}));
+      const { snapshots, unrecognizedSleep, coverage } = parseAppleHealthImport(raw);
+      setReview(prepare(state, snapshots, /^DP[35]\|/.test(raw.trimStart()) ? initialActivity(snapshots) : {}));
+      setCoverage(coverage);
       if (unrecognizedSleep.length) {
         // An empty label marks hidden or excess stages. Never guess their meaning.
         const labels = unrecognizedSleep.includes("") || unrecognizedSleep.length > 5 ? [] : unrecognizedSleep;
@@ -301,6 +337,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     {busy === "load" && !state && <div className="health-sync" role="status"><Loader2 className="spin" aria-hidden size={18}/>{uiText("Loading health records…")}</div>}
     {review ? <section className="health-panel ah-review">
       <h2 tabIndex={-1} ref={reviewHeading}>{uiText("Review the daily summary")}</h2>
+      {coverage && <Coverage coverage={coverage} empty={!review.snapshots.length && !sleep}/>}
       {sleep && <div className="ah-sleep">
         <div role="status">
           <strong>{sleep.unresolved ? uiText("Unknown sleep stage. All sleep is skipped for now.")
@@ -327,7 +364,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
       {editingActivity && <p className="ah-activity-note">{uiText("Daily activity totals come from Shortcuts. Multiple sources can affect totals. Check them against Apple Health.")}</p>}
       {review.days.map(day => <article key={day.date}>
         <header><h3>{day.date}</h3><span>{uiText("Read on ")}{clock(day.capturedAt)} · {uiText("Toronto time")}</span></header>
-        <DayMetrics day={day} prior={days.find(item => item.date === day.date)}/>
+        <DayMetrics day={day} prior={days.find(item => item.date === day.date)} measurements={state?.measurements}/>
         {review.activity[day.date] && <details className="ah-activity">
           <summary>{uiText("Check or adjust activity")}<ChevronDown size={16} aria-hidden/></summary>
           <div>
@@ -342,7 +379,7 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
         </details>}
         {review.issues[day.date] && <p className="ah-activity-error" role="alert">{day.date} · {review.issues[day.date]}</p>}
       </article>)}
-      {!noSleep && <p>{editingActivity ? uiText("Sleep uses the wake date. Exercise minutes do not create workouts.")
+      {!noSleep && review.snapshots.length > 0 && <p>{editingActivity ? uiText("Sleep uses the wake date. Exercise minutes do not create workouts.")
         : uiText("Overlapping device readings are estimated and can differ from Apple Health. Sleep uses the wake date. Exercise minutes do not create workouts.")}</p>}
       {review.manualWeightDates.length > 0 && <p>{uiText("The weight chart keeps existing measurements for ")}{review.manualWeightDates.join(", ")}</p>}
       {review.manualTrainingDates.length > 0 && <p>{uiText("Exercise minutes can overlap existing training. Your sessions stay separate.")}</p>}
@@ -359,7 +396,8 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
     </section> : <section className="health-panel ah-import">
       <div className="ah-intro">
         <div><h2>{uiText("Import from iPhone")}</h2>
-          <p>{uiText("Run the shortcut on your iPhone. It copies the readings for you. Once it finishes, tap Paste and preview.")}</p></div>
+          <p>{uiText("Run the shortcut on your iPhone. It copies the readings for you. Once it finishes, tap Paste and preview.")}</p>
+          <p>{uiText("If it stops at Weight or Exercise Time, paste here within 5 minutes to recover earlier readings.")}</p></div>
         <button className="health-button primary" type="button" disabled={disabled} onClick={() => void read("clipboard")}>
           <ClipboardPaste aria-hidden size={18}/>{uiText("Paste and preview")}
         </button>
@@ -392,8 +430,9 @@ export default function AppleHealthPanel({ shortcutAction }: { shortcutAction: R
           <button type="button" aria-label={uiText("Next saved day")} disabled={index < 0 || index >= days.length - 1} onClick={() => setDate(days[index + 1].date)}><ChevronRight aria-hidden size={18}/></button>
         </div>
       </header>
-      <DayMetrics day={selected}/>
+      <DayMetrics day={selected} measurements={state?.measurements}/>
       <p>{uiText("Read on ")}{clock(selected.capturedAt)} · {uiText("Saved on ")}{clock(selected.updatedAt)} · {uiText("Toronto time")}</p>
+      <FillHelp weight={selected.weightKg == null} exercise={selected.exerciseMinutes == null}/>
     </section>}
   </div>;
 }

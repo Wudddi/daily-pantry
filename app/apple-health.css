@@ -68,7 +68,17 @@
   border-radius: 9px;
   color: #425c3c;
 }
-.ah-activity > summary {
+.ah-coverage {
+  margin: 12px 0;
+  padding: 9px 13px;
+  border-radius: 9px;
+  background: #f5f7ef;
+  color: var(--health-ink);
+  font-size: 14px;
+}
+.ah-coverage b { font-weight: 600; color: var(--health-ink); }
+.apple-health .ah-fill p { margin: 0 0 6px; }
+.ah-activity > summary, .ah-fill > summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -80,8 +90,8 @@
   cursor: pointer;
   list-style: none;
 }
-.ah-activity > summary::-webkit-details-marker { display: none; }
-.ah-activity[open] > summary svg { transform: rotate(180deg); }
+.ah-activity > summary::-webkit-details-marker, .ah-fill > summary::-webkit-details-marker { display: none; }
+.ah-activity[open] > summary svg, .ah-fill[open] > summary svg { transform: rotate(180deg); }
 .ah-activity > div { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .ah-activity label { display: grid; gap: 4px; flex: 1 1 120px; max-width: 224px; min-width: 0; font-size: 14px; }
 .ah-activity input[type=text] {

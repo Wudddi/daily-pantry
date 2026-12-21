@@ -16,6 +16,75 @@ const batch = (kind, ...columns) => '|' + kind + '|' + columns[0].length + '\n'
 
 const v3 = (...blocks) => ['DP3|' + at, ...blocks, '|END'].join('\n');
 const columns = (kind, ...lists) => '|' + kind + '\n' + lists.map(list=>list.join('\n')).join('\n|\n');
+const v5 = (scope, ...blocks) => ['DP5|' + at + '|' + scope, ...blocks, '|END'].join('\n');
+
+test('weekly weight and exercise recovery only imports the last seven Toronto dates, without carry-forward', () => {
+  const midnight = day => '2025-06-' + day + 'T00:00:00-04:00';
+  const dates = Array.from({length:8}, (_, i) => midnight(14 + i));
+  const payload = v5('week|weight exercise',
+    columns('weight', [at,midnight(21),midnight(19),midnight(15),midnight(14)], ['69.15 kg','70','154 lb','71.3 公斤','71']),
+    columns('exercise', dates, ['51','30','0','15.5','300 秒','1 小时 2 分钟','1 hr, 7 min','20 min']));
+  const { snapshots, coverage } = parseAppleHealthImport(payload);
+  assert.deepEqual(coverage,{weight:'received',exercise:'received'});
+  assert.deepEqual(snapshots.map(d=>d.date),dates.slice(1).map(date=>date.slice(0,10)));
+  assert.deepEqual(snapshots.map(d=>d.weightKg),[71.3,undefined,undefined,undefined,69.85,undefined,69.15]);
+  assert.deepEqual(snapshots.map(d=>d.exerciseMinutes),[30,0,15.5,5,62,67,20]);
+  assert.equal(snapshots.every(d=>Object.keys(d).every(k=>['date','capturedAt','weightKg','exerciseMinutes'].includes(k))),true);
+});
+
+test('v5 reports skipped, missing, and out-of-range readings locally without inventing any zeros', () => {
+  const older = columns('weight',['2025-06-19T17:00:00-04:00'],['66.6']);
+  const energy = columns('energy',[at],['58']);
+  const daily = parseAppleHealthImport(v5('daily|energy weight',energy,older));
+  assert.deepEqual(daily.coverage,{weight:'outside',exercise:'skipped'});
+  assert.equal(daily.snapshots.length,1);
+  assert.equal(daily.snapshots[0].weightKg,undefined);
+  assert.equal(daily.snapshots[0].exerciseMinutes,undefined);
+  const retry = parseAppleHealthImport(v5('week|weight exercise',older));
+  assert.deepEqual(retry.coverage,{weight:'received',exercise:'missing'});
+  assert.equal(retry.snapshots[0].date,'2025-06-19');
+  assert.equal(retry.snapshots[0].weightKg,66.6);
+  assert.deepEqual(parseAppleHealthImport(v5('week|exercise')),{
+    coverage:{weight:'skipped',exercise:'missing'},snapshots:[],unrecognizedSleep:[]});
+  assert.throws(()=>parseAppleHealth(v5('week|exercise')),/No recent/);
+});
+
+test('only explicit v5 checkpoints recover earlier complete blocks and never authorize the pending fields', () => {
+  const earlier = columns('weight',[at],['72']);
+  const activity = columns('energy',[at],['141']);
+  const pause = (kind, text) => text.replace('|END','|PAUSE:' + kind);
+  const first = pause('weight',v5('daily|energy weight exercise',activity));
+  const second = pause('exercise',v5('week|weight exercise',earlier));
+  assert.deepEqual(parseAppleHealthImport(first).coverage,{weight:'interrupted',exercise:'interrupted'});
+  assert.equal(parseAppleHealthImport(first).snapshots[0].activeKcal,141);
+  assert.deepEqual(parseAppleHealthImport(second).coverage,{weight:'received',exercise:'interrupted'});
+  assert.equal(parseAppleHealthImport(second).snapshots[0].weightKg,72);
+  assert.throws(()=>parseAppleHealth(first));
+  for (const broken of [first.replace('|PAUSE:weight',''),first.replace('PAUSE:weight','PAUSE:unknown'),
+    pause('weight',v5('week|weight',earlier)),pause('exercise',v5('week|weight')),
+    pause('weight',v5('week|weight exercise',columns('exercise',[at],['12']))),
+    v5('week|exercise',earlier),v5('week|energy',activity),v5('wrong|exercise'),v5('daily|steps steps'),
+    v5('daily|weight',earlier,earlier),v5('week|exercise',columns('exercise',[at],['1 hr 72 min'])),
+    pause('weight',v3(activity))]) assert.throws(()=>parseAppleHealthImport(broken));
+});
+
+test('weekly fill and replay preserve manual weight and existing sleep, energy and steps for Chat', () => {
+  const apply = (state,raw) => applyHealthMutation(state,{action:'import_apple_health',operationId:'v5-'+state.revision,
+    expectedRevision:state.revision,snapshots:parseAppleHealthImport(raw).snapshots});
+  const state = {schemaVersion:1,revision:0,measurements:[],sessions:[],events:[],operationIds:[]};
+  const first = apply(state, v3(columns('energy',[at],['100']),columns('steps',[at],[at],['93'],['Watch']),
+    columns('sleep',['2025-06-21T02:00:00-04:00'],['2025-06-21T09:00:00-04:00'],['核心睡眠'])));
+  const manual = applyHealthMutation(first,{action:'upsert_measurement',expectedRevision:first.revision,operationId:'manual-day',
+    measurement:{id:'manual-record',source:'manual',date:'2025-06-21',weightKg:65}});
+  const fill = v5('week|weight exercise',columns('weight',[at],['66']),columns('exercise',[at],['34'])).replace('15:00:00','15:01:00');
+  const saved = apply(manual,fill);
+  assert.strictEqual(apply(saved,fill),saved);
+  const [day]=saved.appleHealth;
+  assert.deepEqual([day.weightKg,day.exerciseMinutes,day.activeKcal,day.steps,day.sleepMinutes],[66,34,100,93,420]);
+  assert.equal(saved.measurements[0].weightKg,65);
+  assert.equal(saved.sessions.length,0);
+  assert.doesNotMatch(JSON.stringify(saved),/DP5|coverage|PAUSE:|Watch/);
+});
 
 test('v4 reads Simplified Chinese sleep stages overnight and excludes time awake or in bed', () => {
   const f = hour => '2025-06-21T0' + hour + ':00:00-04:00';
@@ -179,8 +248,8 @@ test('v2 rejects a truncated result, mismatched values, unexpected sections or d
 
 test('the signed English and Chinese downloads retain the reviewed bytes', () => {
   const expected = {
-    en: 'bfe9429c504450dccd96cc01a963bb8a3c082e015e89294329362f4f6befbe13',
-    'zh-CN': 'd653f5ae93356df4c523801901ad15be950507c95c089c2eccd47dd5f48240f8',
+    en: 'd6181cbcedbb41f763647b75e726a01b9b4b46b08719a6f103bbc532c59fabc6',
+    'zh-CN': '1145cff64f214f13452a571d50c3f4b352d198de5dc93890c68e3a5661cb4d40',
   };
   for (const [lang, sha] of Object.entries(expected)) {
     const bytes = Buffer.from(templates[lang].base64, 'base64');
