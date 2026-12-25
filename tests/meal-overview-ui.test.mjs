@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
+import { foodLayoutView } from '../lib/food-layout-view.mjs';
 
 let compiled = ts.transpileModule(await readFile(new URL('../app/meal-overview.tsx', import.meta.url), 'utf8'), {
   fileName: 'meal-overview.tsx',
@@ -27,6 +28,89 @@ function renderCard(input, props = {}) {
 }
 function metric(html, label) { return html.split('<dt>' + label + '</dt>')[1]?.split('</div>')[0] ?? ''; }
 function title(html) { return html.match(/<h3[^>]*>(.*?)<\/h3>/s)?.[1] ?? ''; }
+
+const plannedDessert = () => meal({
+  plannedItems: [food('banana'), food('cocoa', 10), food('milk', 60)],
+  recipeGroups: [{ id: 'brownie', name: 'Banana brownie', lineIds: ['banana', 'cocoa'], portion: .5 }],
+});
+function optionButtons(card) {
+  const children = React.Children.toArray(card.props.children).filter(React.isValidElement);
+  return card.props.className === 'meal-overview-options' ? [card] : children.flatMap(optionButtons);
+}
+
+test('overview passes food and recipe options to the card without nesting controls in summaries', () => {
+  const input = plannedDessert(), before = structuredClone(input);
+  const html = renderToStaticMarkup(React.createElement(MealOverview, {
+    meals: [input], planStatus: 'draft', renderDetail() {}, onEditPlan() { throw Error('render must not edit'); },
+    canEditPlan: target => target.lineId !== 'cocoa', onAdjustRecipe() {}, onAddFood() {},
+  }));
+  assert.equal((html.match(/class="meal-overview-options"/g) ?? []).length, 3);
+  assert.match(html, /aria-label="Recipe options for Dinner · Banana brownie"/);
+  assert.match(html, /aria-label="Food options for Dinner · Banana brownie · Food banana"/);
+  assert.match(html, /aria-label="Food options for Dinner · Food milk"/);
+  assert.doesNotMatch(html, /Food options for [^"]*cocoa|Adjust portion/);
+  assert.match(html, /Add inventory food to Dinner/);
+  for (const summary of html.matchAll(/<summary>(.*?)<\/summary>/gs)) assert.doesNotMatch(summary[1], /<button/);
+  assert.match(renderCard(input, {onAdjustRecipe() {}}), /Banana brownie · Adjust portion/);
+  assert.deepEqual(input, before);
+});
+
+test('plain and partial meals offer options only for planned rows and protect closed or cancelled records', () => {
+  const input = meal({ state: 'in_progress', actualEntries: [food('extra', 37)] });
+  const props = {onEditPlan() {}};
+  const html = renderCard(input, props);
+  assert.match(html, /Food options for Dinner · Food beef/);
+  assert.doesNotMatch(html, /Food options for Dinner · Food extra/);
+  assert.match(renderCard(input, {...props, busy: true}), /class="meal-overview-options" disabled=""/);
+  for (const planStatus of ['cancelled','closed_with_actuals']) {
+    assert.doesNotMatch(renderCard(plannedDessert(), {...props,planStatus}), /meal-overview-options/);
+  }
+  const reported = plannedDessert();
+  reported.state = 'completed';
+  reported.actualEntries = reported.plannedItems.map(line => ({...line, intakeLineId: line.id, id: 'actual-' + line.id}));
+  const actual = renderCard(reported, props);
+  assert.match(actual, /Banana brownie/);
+  assert.doesNotMatch(actual, /meal-overview-options/);
+});
+
+test('an unmodified title does not keep advertising a removed dish over its remaining side', () => {
+  const previous = plannedDessert();
+  const current = meal({plannedItems:[food('milk',60)], planRevisionHistory:[{previous}]});
+  assert.equal(title(renderCard(current)), 'Food milk');
+  assert.equal(current.title, previous.title);
+});
+
+test('an emptied meal shows no stale title and keeps the inventory picker available', () => {
+  const empty = meal({title: 'Old food name', plannedItems: [], actualEntries: []});
+  const html = renderCard(empty, { onEditPlan() {}, onAddFood() {} });
+  assert.equal(title(html), 'No foods arranged here');
+  assert.doesNotMatch(html, /Old food name|meal-overview-options/);
+  assert.match(html, /aria-label="Add inventory food to Dinner"/);
+});
+
+test('moved dishes and ingredients retain their source IDs and never edit a reported display row', () => {
+  const source = plannedDessert(), target = meal({id: 'snack',slot: 'snack',plannedItems:[]});
+  source.state = 'in_progress';
+  source.actualEntries = [food('extra', 37)];
+  const move = (sourceId, sourceKind = 'planned') => ({sourceId, sourceKind, sourceMealId:source.id, targetMealId:target.id});
+  const plan = {id:'demo-plan',status:'draft',meals:[source,target],
+    foodLayoutOverrides:[move('banana'),move('cocoa'),move('milk'),move('extra','actual')]};
+  const before = structuredClone(plan), clicks = [];
+  const props = {meal:target, planStatus:plan.status, layout:foodLayoutView(plan).meals[1], onEditPlan: target => clicks.push(target)};
+  const buttons = optionButtons(MealOverviewCard(props));
+  assert.equal(buttons.length,4);
+  for (const button of buttons) button.props.onClick();
+  assert.deepEqual(clicks, [
+    {mealId:source.id,lineId:'banana'}, {mealId:source.id,lineId:'cocoa'},
+    {mealId:source.id,groupId:'brownie'}, {mealId:source.id,lineId:'milk'},
+  ]);
+  assert.deepEqual(plan,before);
+  const split = foodLayoutView({...plan,foodLayoutOverrides:[move('banana')]}).meals[1];
+  const fragment = renderCard(target, {...props,layout:split});
+  assert.match(fragment, /Part of recipe/);
+  assert.match(fragment, /Food options for Snack · Banana brownie · Food banana/);
+  assert.doesNotMatch(fragment, /Recipe options for/);
+});
 
 test('the all-day overview exposes every meal without rendering any full nutrition detail by default', () => {
   const meals = ['breakfast', 'lunch', 'dinner'].map((slot, index) => meal({ id: slot, slot, title: ['早餐燕麦碗', '午餐牛肉饭', '晚餐贝果'][index] }));

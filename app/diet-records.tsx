@@ -19,7 +19,9 @@ import DietCalendar from './diet-calendar';
 import MealPlanner from './meal-planner';
 import SupplementChecklist from './supplement-checklist';
 import MealNutritionSummary, { FoodNutritionList } from './meal-nutrition';
-import MealOverview from './meal-overview';
+import MealOverview, { type MealOverviewEditTarget } from './meal-overview';
+import OverviewEditor from './overview-editor';
+import { overviewEdits } from '@/lib/overview-edit.mjs';
 import DailyFoodOverview from './daily-food-overview';
 import IntakeDraftEditor from './intake-draft-editor';
 import DayFoodChecklist from './day-food-checklist';
@@ -58,6 +60,7 @@ export default function DietRecords({ state, getLatest, loading, saving, error, 
   const [view, setView] = useState<'meals' | 'checklist' | 'supplements'>('meals'), [showCalendar, setShowCalendar] = useState(false);
   const corrections = useRef<HTMLDetailsElement>(null);
   const [pendingCorrections, setPendingCorrections] = useState('');
+  const [editing, setEditing] = useState<{target:MealOverviewEditTarget; revision:number; day:string} | null>(null);
   const policy = state?.dailyMenuSettlementPolicy;
   function toggleAutomaticSettlement() {
     const enabled = !policy?.enabled;
@@ -78,6 +81,7 @@ export default function DietRecords({ state, getLatest, loading, saving, error, 
   const days = useMemo(() => resolveDietDays((state?.plans ?? []).filter((entry): entry is DietPlan => !!entry && typeof entry === 'object' && 'format' in entry && entry.format === 'meals_v1'), state?.dietHistory ?? [], state?.items ?? []), [state]);
   const day = days.find(entry => entry.date === date), current = day?.plan;
   const editKey = current ? current.id + ':' + date : '';
+  const editable = useMemo(() => overviewEdits(current), [current]);
   function latestChecklistState() {
     const latest = getLatest?.() ?? state;
     if (!latest || !current) return null;
@@ -93,7 +97,7 @@ export default function DietRecords({ state, getLatest, loading, saving, error, 
   function selectDate(value: string) {
     copyAttempt.current++;
     setCopyResult('ready');
-    setAddingFood(null); setRecipeEditor(null); setDate(value); setMonth(value.slice(0, 7));
+    setAddingFood(null); setRecipeEditor(null); setEditing(null); setDate(value); setMonth(value.slice(0, 7));
   }
   function selectMonth(value: string) { selectDate(days.find(entry => entry.date.startsWith(value + "-"))?.date ?? value + '-01'); }
   const calendarDays = days.map(entry => { const energy = entry.totals.find(total => total.key === 'kcal'); return { date: entry.date, kcal: energy?.value ?? null, partial: energy?.partial ?? true, estimated: energy?.estimated ?? false, draft: entry.plan?.status === 'draft' }; });
@@ -127,7 +131,10 @@ export default function DietRecords({ state, getLatest, loading, saving, error, 
       <div className="panel diet-empty"><span className="diet-empty-icon"><Utensils size={30}/></span><h2>{uiText("No menu saved for this date")}</h2><p>{uiText("Ask Chat to plan from inventory. The saved menu will appear here. Supplements can be viewed and recorded independently each day.")}</p><p className="diet-light-note">{uiText("Menus stay editable. Automatic settlement requires both permission and a scheduled task.")}</p></div>
       <div className="diet-empty-slots">{[uiText("Breakfast"), uiText("Lunch"), uiText("Dinner")].map((label, i) => <div className="panel" key={label}><Utensils size={21}/><h3>{label}</h3><p>{uiText("Waiting for Chat to save a plan")}</p></div>)}</div>
     </> : <>
-      <section className="panel diet-menu-overview">{current.dailySettlement && <p className="diet-light-note">{settlementLabel(current.dailySettlement)}</p>}{current.accountingWarnings?.length ? <p className="diet-light-note" role="status">{uiText("Stock shortfall recorded; reported amounts retained: ")}{current.accountingWarnings.slice(0, 3).map(w => `${state?.items?.find(item => item.id === w.itemId)?.name ?? w.itemId} ${w.quantity} ${unitLabel(w.unit,w.quantity)}`).join("; ")}</p> : null}<span className="diet-badge">{uiText("Current menu · saved")}</span><p className="diet-light-note">{current.title}</p><MealOverview key={current.id + ':' + date} meals={current.meals} layout={arrangedFood} planStatus={current.status} planId={current.id} busy={saving || loading} onAddFood={setAddingFood} onAdjustRecipe={(mealId, groupId) => setRecipeEditor({ mealId, groupId })} renderDetail={(meal,layout) => <ExecutedMealCard key={meal.id} meal={meal} layout={layout} draft={current.status === 'draft'} planStatus={current.status} planId={current.id}/>}/></section>
+      <section className="panel diet-menu-overview">{current.dailySettlement && <p className="diet-light-note">{settlementLabel(current.dailySettlement)}</p>}{current.accountingWarnings?.length ? <p className="diet-light-note" role="status">{uiText("Stock shortfall recorded; reported amounts retained: ")}{current.accountingWarnings.slice(0, 3).map(w => `${state?.items?.find(item => item.id === w.itemId)?.name ?? w.itemId} ${w.quantity} ${unitLabel(w.unit,w.quantity)}`).join("; ")}</p> : null}<span className="diet-badge">{uiText("Current menu · saved")}</span><p className="diet-light-note">{current.title}</p><MealOverview key={current.id + ':' + date} meals={current.meals} layout={arrangedFood} planStatus={current.status} planId={current.id} busy={saving || loading} onAddFood={setAddingFood}
+        canEditPlan={target => !!editable(target)}
+        onEditPlan={target => state && setEditing({target, day:editKey, revision:state.revision})}
+        renderDetail={(meal,layout) => <ExecutedMealCard key={meal.id} meal={meal} layout={layout} draft={current.status === 'draft'} planStatus={current.status} planId={current.id}/>}/></section>
       {foodSummary && <details className="panel diet-reference-details"><summary>{uiText("Combined daily ingredients · ")}{foodSummary.rows.length}{uiText(" items")}</summary><DailyFoodOverview summary={foodSummary}/></details>}
       {current.notes && <details className="panel diet-notes"><summary>{uiText("Plan notes")}</summary><p className="health-original">{current.notes}</p></details>}
     </>}
@@ -150,6 +157,12 @@ export default function DietRecords({ state, getLatest, loading, saving, error, 
       </> : <div className="panel diet-empty"><h2>{uiText("No adjustable menu for this date")}</h2><p>{uiText("Ask Chat to save the daily menu, then use personal checks and move food between meals here.")}</p><button className="button secondary" onClick={() => setView('meals')}>{uiText("View daily meals")}</button></div>}
     </div>
     {current && state && addingFood && <MealInventoryPicker key={current.id + ':' + addingFood} plan={current} items={state.items ?? []} revision={state.revision} mealId={addingFood} busy={saving || loading} mutate={mutate} onClose={() => setAddingFood(null)}/>}
+    {current && state && editing?.day === editKey && view === 'meals' && <OverviewEditor
+      plan={current} items={state.items ?? []} target={editing.target} portion={editable(editing.target)}
+      revision={editing.revision} stale={editing.revision !== state.revision}
+      pending={!!current.intakeDraft || pendingCorrections === editKey}
+      busy={saving || loading} mutate={mutate} onClose={() => setEditing(null)}
+      onRecipe={(mealId, groupId) => { setEditing(null); setRecipeEditor({mealId, groupId}); }}/>}
     {current && state && recipeEditor && <RecipePortionEditor key={current.id + ':' + recipeEditor.mealId + ':' + recipeEditor.groupId} plan={current} items={state.items ?? []} revision={state.revision} mealId={recipeEditor.mealId} groupId={recipeEditor.groupId} busy={saving || loading} mutate={mutate} onClose={() => setRecipeEditor(null)}/>}
     {state && (view === 'meals' || view === 'checklist') && <MealPlanner key={date} state={state} date={date} plan={current} busy={saving || loading} mutate={mutate}/>}
     {state && <details className="diet-policy-settings" aria-label={uiText("Automatic settlement settings")}>

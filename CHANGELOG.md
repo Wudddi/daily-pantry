@@ -4,6 +4,9 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-25
 
+- Added mobile menu controls for editing amounts, replacing foods from inventory, removing a single ingredient and removing a recipe with a confirmation preview. Replacements start unchecked.
+- Kept recorded portions separate from remaining recipe quantities during edits. Menu changes preserve actual reports, inventory balances and existing settlement receipts. Pending intake drafts and stale edits require review.
+- Protected older intake when a line ID is reused for a different food or unit. New settlements recognize prior debits for removed and re-added foods without combining independent servings.
 - Limited automatic food settlement to saved checks and explicit intake reports. Matching prior debits offset the confirmed quantity once. Unchecked, unreported menu lines have no effect on stock.
 - Matched moved portions to reports under either their original meal or their displayed meal, including reports added after settlement.
 - Added confirmation counts and a settlement basis to dated previews. Duplicate dates and unsubmitted intake drafts block automatic processing. Replacing a food clears its old check while changing the quantity preserves it.

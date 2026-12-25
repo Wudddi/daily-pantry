@@ -50,3 +50,41 @@
  .meal-overview-recipe>details>summary>h3{grid-column:1/-1}
  .meal-overview-recipe>details>summary>strong{grid-row:2;font-size:11px}
 }
+.meal-overview-card .meal-overview-options {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 9px;
+  color: #59744e;
+  touch-action: manipulation;
+}
+.meal-overview-card .meal-overview-options:enabled:hover,
+.meal-overview-card .meal-overview-options:enabled:active { background: #edf3e7; color: #365332; }
+.meal-overview-options:focus-visible { outline: 2px solid #537745; outline-offset: -2px; }
+.meal-overview-options:disabled { opacity: .45; cursor: default; }
+.meal-overview-card li[data-food-options] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) 44px;
+  gap: 0 6px;
+  align-items: center;
+  padding-block: 0;
+}
+.meal-overview-card li[data-food-options] > span { padding-block: 5px; }
+.meal-overview-card li[data-food-options] > strong {
+  min-width: 0;
+  max-width: none;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+/* Keep the recipe action beside the disclosure without narrowing the ingredients below it. */
+.meal-overview-recipe[data-recipe-options] { position: relative; }
+.meal-overview-recipe[data-recipe-options] > details > summary { margin-inline-end: 50px; min-height: 54px; }
+.meal-overview-recipe[data-recipe-options] > .meal-overview-options { position: absolute; inset-inline-end: 0; top: 5px; }
+@media (max-width: 420px) {
+  .meal-overview-recipe[data-recipe-options] > details > summary > h3 { grid-column: 1 / -1; }
+  .meal-overview-recipe[data-recipe-options] > details > summary > strong { grid-row: 2; font-size: 11px; }
+}

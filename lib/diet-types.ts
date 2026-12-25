@@ -47,6 +47,7 @@ export type PersonalFoodCheckInput = { planId: string; mealId: string; checked: 
   ({ lineIds: string[]; wholeMeal?: never } | { wholeMeal: true; lineIds?: never });
 export type DietAction =
   | RecipeGroupAction
+  | ({action: 'edit_menu_portion'; planId: string} & import('./overview-edit.mjs').OverviewTarget & import('./overview-edit.mjs').OverviewChange)
   | { action: 'set_actual_recipe_groups'; planId: string; mealId: string; groups: ActualRecipeGroup[] }
   | { action: 'set_food_layout'; planId: string; moves: FoodLayoutMove[]; expectedFingerprint?: string }
   | { action: 'sync_food_plan'; planId: string; expectedFingerprint: string }

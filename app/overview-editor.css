@@ -1,0 +1,58 @@
+.overview-edit-sheet {
+  width: min(440px, calc(100% - 28px));
+  max-height: 88dvh;
+  max-width: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #d8e2cf;
+  border-radius: 18px;
+  background: #fffefa;
+  color: #294632;
+  box-shadow: 0 14px 55px #1328132b;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.overview-edit-sheet::backdrop { background: #14241960; }
+.overview-edit-sheet > div { padding: 16px 20px 20px; }
+.overview-edit-sheet header, .overview-edit-sheet form, .overview-edit-sheet footer, .overview-edit-sheet li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.overview-edit-sheet header { margin-bottom: 14px; }
+.overview-edit-sheet h3 { color: #284732; font-size: 18px; line-height: 1.42; margin: 0; }
+.overview-edit-sheet p { font-size: 15px; line-height: 1.55; margin: 0; }
+.overview-edit-sheet button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  font: inherit; font-size: 15px; font-weight: 600; color: inherit;
+  border: 0; background: none; padding: 0 10px; min-height: 46px;
+  border-radius: 10px; cursor: pointer;
+}
+.overview-edit-sheet header button { width: 44px; flex: none; color: #61735e; margin-right: -8px; }
+.overview-edit-sheet button:disabled { opacity: .52; cursor: default; }
+.overview-edit-sheet button:focus-visible, .overview-edit-input:focus-within { outline: 2px solid #638856; outline-offset: 2px; }
+.overview-edit-sheet form { align-items: end; margin-bottom: 18px; }
+.overview-edit-sheet label { flex: 1; min-width: 0; font-size: 14px; }
+.overview-edit-input {
+  display: flex; align-items: center; border: 1px solid #c3d2b8; background: white;
+  border-radius: 10px; min-height: 46px; padding: 0 12px; gap: 8px; margin-top: 7px;
+}
+.overview-edit-input input {
+  outline: none; background: none; min-width: 0; width: 100%; font-size: 19px;
+  font-variant-numeric: tabular-nums; color: #253e28; border: none; padding: 0;
+}
+.overview-edit-input span,.overview-edit-sheet li strong { white-space: nowrap; }
+.overview-edit-sheet .overview-edit-save { background: #305640; color: white; padding-inline: 20px; }
+.overview-edit-options { border-top: 1px solid #e0e7d8; }
+.overview-edit-options button { display: flex; justify-content: start; width: 100%; gap: 12px; min-height: 52px; padding: 0 4px; }
+.overview-edit-options button + button { border-top: 1px solid #edf0e9; border-radius: 0; }
+.overview-edit-sheet .overview-edit-danger { color: #a03d30; }
+.overview-edit-sheet .overview-edit-note { color: #60755d; font-size: 13px; margin-top: 10px; }
+.overview-edit-sheet .overview-edit-kept { color: #416443; background: #eff5e9; border-radius: 10px; font-size: 14px; padding: 10px; margin-bottom: 14px; }
+.overview-edit-sheet ul { font-size: 14px; line-height: 1.5; margin: 14px 0; padding: 0; }
+.overview-edit-sheet li { border-top: 1px solid #e1e7db; padding: 9px 0; }
+.overview-edit-sheet footer button { flex: 1; background: #eef3e9; }
+.overview-edit-sheet .overview-edit-delete { flex: 1.5; color: white; background: #9c4035; }
+@media(max-width: 600px) {
+  .overview-edit-sheet { margin: auto 0 0; width: 100%; border-radius: 20px 20px 0 0; }
+  .overview-edit-sheet > div { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+}

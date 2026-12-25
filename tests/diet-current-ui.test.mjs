@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
+import { overviewEdits } from '../lib/overview-edit.mjs';
 
 const compiledModules = new Map();
 async function componentUrl(relative) {
@@ -27,6 +28,7 @@ async function componentUrl(relative) {
 const { default: DietRecords, DailyMealProgress, ActualSupplementReceipts } = await import(await componentUrl('diet-records.tsx'));
 const { default: SupplementChecklist } = await import(await componentUrl('supplement-checklist.tsx'));
 const { MealOverviewCard } = await import(await componentUrl('meal-overview.tsx'));
+const { default: OverviewEditor } = await import(await componentUrl('overview-editor.tsx'));
 const { MenuReview } = await import(await componentUrl('meal-planner.tsx'));
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const nutrition = { basisAmount: 100, basisUnit: 'g', kcal: 100, protein: 10, carbs: 12, fat: 2, source: 'estimate', sourceText: '已保存估算', sourceNote: '' };
@@ -36,6 +38,35 @@ function dose(patch = {}) { return { id: 'creatine-am', itemId: 'creatine', plan
 function plan(patch = {}) { return { id: 'daily-food-' + today(), format: 'meals_v1', date: today(), title: '完整四餐菜单', timeZone: 'America/Toronto', status: 'draft', notes: '', meals: ['breakfast', 'lunch', 'snack', 'dinner'].map(id => meal(id)), supplementDoses: [dose()], items: [], accountedDebits: [], allocationAdjustments: {}, accountingIssues: [], inventoryAccounting: 'settled', intakeBasis: 'none', createdAt: '2026-10-21T21:00:00Z', updatedAt: '2026-10-22T12:48:00Z', ...patch }; }
 function renderDay(p) { return renderToStaticMarkup(React.createElement(DietRecords, { state: { revision: 294, items: [], plans: [p], dietHistory: [] }, loading: false, saving: false, error: '', refresh: async () => {}, mutate: async () => { throw new Error('render must never write'); }, dispatchCheck: async () => { throw new Error('render must never check'); } })); }
 const actual = (id, name, quantity, unit = 'g') => ({ ...food(id, name, quantity, unit), quantitySource: 'reported', reportedAt: '2026-10-22T12:48:00Z', correctionHistory: [] });
+
+test('overview editor keeps reported food separate and blocks pending or stale edits', () => {
+  const p = plan({meals:[meal('breakfast', {
+    state: 'in_progress', plannedItems:[food('oats', 'Oats', 100), food('cocoa', 'Cocoa', 10)],
+    actualEntries:[{...actual('report-oats', 'Oats', 35), itemId:'oats', intakeLineId:'oats'}],
+    recipeGroups:[{id:'bowl',name:'Cocoa oats',lineIds:['oats','cocoa']}]
+  })]});
+  const before = structuredClone(p), editable = overviewEdits(p);
+  const render = (target, patch = {}) => renderToStaticMarkup(React.createElement(OverviewEditor, {
+    plan:p, items:[], revision:1, target, portion:editable(target), pending:false, stale:false, busy:false,
+    mutate() { throw Error('render must never edit'); }, onRecipe() {}, onClose() {}, ...patch
+  }));
+  const foodTarget = {mealId:'breakfast',lineId:'oats'}, html = render(foodTarget);
+  assert.match(html, /Already recorded 35 g\. Only the remaining amount can change\./);
+  assert.match(html, /Remaining planned amount[\s\S]*<input[^>]*value="65"/);
+  assert.match(html, /Replace food/);
+  assert.match(html, /Remove food/);
+  const recipe = render({mealId:'breakfast',groupId:'bowl'});
+  assert.match(recipe, /Adjust recipe portions/);
+  assert.match(recipe, /Remove recipe/);
+  assert.doesNotMatch(recipe, /Replace food|<input/);
+  for (const [flag, warning] of [['pending', /Review the pending intake draft/], ['stale', /Close and reopen to edit the latest amounts/]]) {
+    const blocked = render(foodTarget, {[flag]:true});
+    assert.match(blocked, /role="alert"/);
+    assert.match(blocked, warning);
+    assert.doesNotMatch(blocked, /<input|Replace food|Remove food|type="submit"/);
+  }
+  assert.deepEqual(p,before);
+});
 
 test('settlement controls are collapsed below meal content with the saved status visible', () => {
   const html = renderDay(plan());
