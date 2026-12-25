@@ -76,7 +76,7 @@ test('unknown amounts and macros remain null, while depleted and pending foods s
     item('archived', { status: 'archived' }),
     item('magnesium', { category: 'supplement', quantity: null, unit: '粒', gramsPerUnit: null, nutrition: { basisAmount: 1, basisUnit: '粒' }, supplementFacts: '片数未知；成分待核，不能补猜mg。' }),
   ]);
-  const result = readPlanningInventory(source, {}, NOW);
+  const result = readPlanningInventory(source, { scope: 'all' }, NOW);
   const ice = result.items.find((entry) => entry.id === 'ice-cream');
   assert.equal(ice.quantity, null);
   for (const key of ['kcal', 'protein', 'carbs', 'fat']) assert.equal(ice.nutrition[key], null);
@@ -102,13 +102,14 @@ test('stable ordering puts available foods first and priority before ordinary av
   ]);
   const first = readPlanningInventory(source, { limit: 2 }, NOW);
   assert.deepEqual(first.items.map((entry) => entry.id), ['b', 'c']);
-  assert.equal(first.total, 5);
+  assert.equal(first.total, 4);
   assert.equal(first.hasMore, true);
   assert.equal(first.nextCursor, '2');
   const next = readPlanningInventory(source, { cursor: first.nextCursor, expectedRevision: first.revision, limit: 2 }, NOW);
   assert.deepEqual(next.items.map((entry) => entry.id), ['d', 'z']);
   assert.deepEqual(next.indexes, { available: ['d'], depleted: [], pending: ['z'], archived: [] });
-  assert.deepEqual(readPlanningInventory(source, { cursor: next.nextCursor, expectedRevision: next.revision, limit: 2 }, NOW).items.map((entry) => entry.id), ['a']);
+  assert.equal(next.nextCursor, null);
+  assert.deepEqual(readPlanningInventory(source, { scope: 'history', expectedRevision: next.revision, limit: 2 }, NOW).items.map((entry) => entry.id), ['a']);
 });
 
 test('text summaries use explicit excerpts while all original content remains available by item detail', () => {
@@ -276,7 +277,7 @@ test('all77 foods across status groups and pages preserve every numeric amount, 
   const seen = [], pages = [];
   let cursor;
   do {
-    const result = readPlanningInventory(source, { limit: 11, ...(cursor ? { cursor, expectedRevision: 139 } : {}) }, NOW);
+    const result = readPlanningInventory(source, { scope: 'all', limit: 11, ...(cursor ? { cursor, expectedRevision: 139 } : {}) }, NOW);
     pages.push(result);
     assert.equal(result.contextIncluded, pages.length === 1);
     assert.equal(result.contextRevision, 139);
@@ -338,7 +339,7 @@ test('incremental encoded budgeting exactly accounts for escaped IDs, per-status
   let cursor, previous;
   const recovered = [];
   do {
-    const current = readPlanningInventory(source, { ...(cursor ? { cursor } : {}), expectedRevision: 139 }, NOW);
+    const current = readPlanningInventory(source, { scope: 'all', ...(cursor ? { cursor } : {}), expectedRevision: 139 }, NOW);
     assert.ok(encodedLength(current) <= current.charBudget);
     if (previous && previous.included < previous.limit) {
       const nextRow = current.items[0], included = previous.included + 1, next = previous.offset + included;
@@ -500,7 +501,7 @@ test('every continuation requires the first read revision, including numeric and
 test('the lightweight canonical-policy projection still rejects invalid original state shapes and collection bounds', () => {
   const source = state();
   const invalid = [null, [], { ...source, schemaVersion: 2 }, { ...source, revision: -1 }, { ...source, events: null },
-    { ...source, operationIds: null }, { ...source, items: null }, { ...source, items: Array(401).fill(source.items[0]) },
+    { ...source, operationIds: null }, { ...source, items: null }, { ...source, items: Array(10001).fill(source.items[0]) },
     { ...source, plans: Array(1001).fill({}) }, { ...source, dietHistory: Array(1001).fill({}) },
     { ...source, preferences: ['a'.repeat(501)] }, { ...source, preferences: Array(61).fill('习惯') }, { ...source, preferences: [42] }];
   for (const entry of invalid) assertStatus(() => readPlanningInventory(entry, {}, NOW), 400, 'INVALID_INPUT');
@@ -510,10 +511,12 @@ test('unknown keys, invalid cursors, limit, detail combinations and revisions ar
   const source = state();
   const invalid = [
     null, [], 'text', { surprise: true }, { [Symbol('unknown')]: true },
+    { query: null }, { query: '' }, { query: '  ' }, { query: 'q'.repeat(161) }, { query: 123 },
+    { scope: 'recent' }, { scope: null }, { itemId: 'beef', scope: 'current' }, { itemId: 'beef', query: 'test' },
     { cursor: null }, { cursor: '' }, { cursor: '01' }, { cursor: '-1' }, { cursor: '1.2' }, { cursor: '1e1' }, { cursor: true }, { cursor: 1.2 }, { cursor: -1 }, { cursor: 2, expectedRevision: 139 }, { cursor: Number.MAX_SAFE_INTEGER + 1 },
     { limit: 0 }, { limit: 101 }, { limit: '1' }, { limit: null },
     { expectedRevision: -1 }, { expectedRevision: '139' }, { expectedRevision: 1.5 },
-    { offset: 0 }, { itemId: '' }, { itemId: 'a'.repeat(101) }, { itemId: 7 }, { itemId: 'beef', cursor: 0 }, { itemId: 'beef', limit: 1 }, { itemId: 'beef', offset: -1 }, { itemId: 'beef', offset: null }, { itemId: 'beef', offset: 1.5 }, { itemId: 'beef', offset: 999999 },
+    { offset: 0 }, { itemId: '' }, { itemId: 'a'.repeat(101) }, { itemId: 7 }, { itemId: 'beef', cursor: 0 }, { itemId: 'beef', limit: 1 }, { itemId: 'beef', offset: -1 }, { itemId: 'beef', offset: null }, { itemId: 'beef', offset: 1.5 }, { itemId: 'beef', offset: 999999, expectedRevision: 139 },
   ];
   for (const filters of invalid) assertStatus(() => readPlanningInventory(source, filters, NOW), 400);
   assertStatus(() => readPlanningInventory(source, { itemId: 'missing' }, NOW), 404, 'ITEM_NOT_FOUND');
@@ -532,6 +535,89 @@ test('empty and terminal pages are explicit without fabricated rows or a non-pro
   assert.equal(terminal.items.length, 0);
   assert.equal(terminal.hasMore, false);
   assert.equal(terminal.nextCursor, null);
+});
+
+test('daily reads rank only current records and retain historical evidence at the 10,000-item limit', () => {
+  const historical = item('past', { quantity: 0 });
+  const history = Array.from({ length: 9998 }, (_, i) => ({
+    ...historical, id: 'old-' + i, status: i % 2 ? 'archived' : 'depleted',
+  }));
+  const source = state([...history, item('today', { quantity: null }), item('check', { status: 'pending' })], {
+    events: [{ id: 'old-event' }], operationIds: [{ id: 'old-debit' }],
+  });
+  // Ordering or projecting every historical row would touch this label.
+  Object.defineProperty(history[400], 'name', { get() { throw new Error('Excluded historical label was read'); } });
+  const page = readPlanningInventory(source, {}, NOW);
+  assert.equal(page.scope, 'current');
+  assert.deepEqual(page.capacity, { limit: 10000, total: 10000, current: 2, history: 9998, remaining: 0 });
+  assert.deepEqual(page.coverage.statusTotals, { available: 1, pending: 1, archived: 4999, depleted: 4999 });
+  assert.deepEqual(page.items.map(row => row.id), ['today', 'check']);
+  assert.equal(page.total, 2);
+  assert.equal(page.nextCursor, null);
+  assert.ok(page.coverage.allItemsIncluded);
+  assert.equal(page.nutritionReadiness.unknownQuantityCount, 1);
+  assert.deepEqual(page.preferences, source.preferences);
+  assert.ok(page.contextIncluded);
+  const end = readPlanningInventory(source, { scope: 'history', cursor: '9997', expectedRevision: page.revision }, NOW);
+  assert.equal(end.items[0].id, 'old-0');
+  assert.equal(end.total, 9998);
+  assert.equal(end.nextCursor, null);
+  assert.equal(end.contextIncluded, false);
+  assert.equal(end.requiresFirstPage, false);
+  assert.ok(!('preferences' in end));
+  assert.deepEqual(source.events, [{ id: 'old-event' }]);
+  assert.deepEqual(source.operationIds, [{ id: 'old-debit' }]);
+});
+
+test('targeted lookup normalizes names, brands, aliases and IDs without deduplicating batches or treating history as stock', () => {
+  const source = state([
+    item('current', { name: 'Cocoa', quantity: null }),
+    item('other', { name: 'Spice', ingredients: 'Cocoa reference', notes: 'Old cocoa reference' }),
+    item('alias', { aliases: ['Cocoa'], status: 'pending' }),
+    item('prior', { brand: 'Cocoa', category: 'baking', status: 'archived' }),
+    item('COCOA-old', { name: 'Chocolate', quantity: 0 }),
+  ], { plans: [{ id: 'book', format: 'meals_v1', inventoryAccounting: 'pending_reconciliation',
+    accountingIssues: [{ itemId: 'prior', code: 'BASELINE_REQUIRES_REVIEW' }] }] });
+  const before = structuredClone(source);
+  freeze(source);
+  for (const [scope, expected] of [
+    ['current', ['current', 'alias']], ['history', ['COCOA-old', 'prior']], ['all', ['current', 'alias', 'COCOA-old', 'prior']],
+  ]) {
+    let cursor;
+    const ids = [];
+    do {
+      const page = readPlanningInventory(source, {
+        scope, query: '  ＣｏＣＯａ ', cursor, expectedRevision: source.revision, targetDate: '2026-10-20', limit: 1,
+      }, NOW);
+      assert.equal(page.total, expected.length);
+      assert.equal(page.capacity.total, 5);
+      assert.equal(page.contextIncluded, false);
+      assert.equal(page.targetDate, '2026-10-20');
+      assert.equal(page.scope, scope);
+      assert.equal(page.query, 'ＣｏＣＯａ');
+      assert.equal(page.included, 1);
+      assert.ok(encodedLength(page) <= page.charBudget);
+      for (const key of ['preferences', 'plans', 'mealPatternReferences', 'candidateCoverage']) assert.ok(!(key in page));
+      const row = page.items[0];
+      assert.equal(row.restockMode, row.id === 'prior' ? 'verify_existing_product' : 'new_batch_only');
+      if (row.id === 'prior') {
+        assert.equal(row.status, 'archived');
+        assert.equal(row.accountingContext.balanceReliable, false);
+        assert.deepEqual(row.accountingContext.planIds, ['book']);
+      }
+      ids.push(row.id);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(ids, expected);
+  }
+  const missing = readPlanningInventory(source, { query: 'absent' }, NOW);
+  assert.equal(missing.total, 0);
+  assert.equal(missing.capacity.total, 5);
+  assert.deepEqual(JSON.parse(readPlanningInventory(source, { itemId: 'prior' }, NOW).text), source.items[3]);
+  assertStatus(() => readPlanningInventory(source, { itemId: 'prior', offset: 1 }, NOW), 409, 'REVISION_REQUIRED');
+  assertStatus(() => readPlanningInventory(source, { scope: 'history', query: 'cocoa', cursor: 1 }, NOW), 409, 'REVISION_REQUIRED');
+  assertStatus(() => readPlanningInventory(source, { scope: 'all', query: 'cocoa', cursor: 1, expectedRevision: 138 }, NOW), 409, 'REVISION_CONFLICT');
+  assert.deepEqual(source, before);
 });
 
 test('all reads are pure, return detached data, and preserve existing confirmation and audit records', () => {
@@ -554,7 +640,8 @@ test('all reads are pure, return detached data, and preserve existing confirmati
 test('documented seed remains usable through the compact read without silently changing its quantities', () => {
   const source = seedState();
   const result = readPlanningInventory(source, {}, NOW);
-  assert.equal(result.total, source.items.length);
+  assert.equal(result.capacity.total, source.items.length);
+  assert.equal(result.total, source.items.filter(item => item.status === 'available' || item.status === 'pending').length);
   assert.equal(result.hasMore, false);
   assert.ok(encodedLength(result) <= 96000);
   const mushroom = result.items.find((entry) => entry.id === 'demo-mushrooms');

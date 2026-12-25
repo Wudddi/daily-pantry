@@ -83,7 +83,8 @@ test('planning pagination covers every available fruit and nut with unknown amou
     const page = readPlanningInventory(before, { limit: 2, cursor, expectedRevision: first.revision }, NOW);
     all.push(...page.items); cursor = page.nextCursor;
   }
-  assert.deepEqual(new Set(all.map(item => item.id)), new Set(before.items.map(item => item.id)));
+  assert.deepEqual(new Set(all.map(item => item.id)), new Set(before.items.filter(item => item.status === 'available').map(item => item.id)));
+  assert.equal(first.capacity.history, 1);
   for (const id of ['berries', 'banana', 'almonds']) {
     assert.equal(all.find(item => item.id === id).quantity, null);
     assert.equal(all.find(item => item.id === id).status, 'available');

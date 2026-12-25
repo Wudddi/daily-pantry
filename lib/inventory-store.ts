@@ -46,7 +46,8 @@ export async function mutateInventory(actor: string, payload: unknown) {
 }
 
 export function safeState(result: Awaited<ReturnType<typeof readInventory>>) {
-  const { operationIds: _operationIds, ...state } = result.state;
+  const stored: typeof result.state & { operationHistory?: unknown[] } = result.state;
+  const { operationIds: _operationIds, operationHistory: _operationHistory, ...state } = stored;
   return { state, etag: result.etag };
 }
 
@@ -60,9 +61,9 @@ export function errorResponse(error: unknown) {
   return json({ error: status === 503 ? "The inventory service is temporarily unavailable. Existing data will not be cleared. Try again later." : value.message || "This operation was not completed.", code: value.code || 'service_error' }, status);
 }
 
-export async function boundedJson(request: Request) {
+export async function boundedJson(request: Request, maxBytes = 512000) {
   if (!request.headers.get('content-type')?.toLowerCase().includes('application/json')) throw new InventoryError("Send data in JSON format.", 415);
-  if (Number(request.headers.get('content-length') || 0) > 512000) throw new InventoryError("This data is too large. Reduce the number of entries in one import.", 413);
+  if (Number(request.headers.get('content-length') || 0) > maxBytes) throw new InventoryError("This data is too large. Reduce the number of entries in one import.", 413);
   const reader = request.body?.getReader();
   if (!reader) throw new InventoryError("No data was received to save.");
   let size = 0; const chunks: Uint8Array[] = [];
@@ -70,7 +71,7 @@ export async function boundedJson(request: Request) {
     const part = await reader.read();
     if (part.done) break;
     size += part.value.byteLength;
-    if (size > 512000) { await reader.cancel(); throw new InventoryError("This data is too large. Reduce the number of entries in one import.", 413); }
+    if (size > maxBytes) { await reader.cancel(); throw new InventoryError("This data is too large. Reduce the number of entries in one import.", 413); }
     chunks.push(part.value);
   }
   const bytes = new Uint8Array(size); let offset = 0;

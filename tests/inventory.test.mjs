@@ -180,15 +180,16 @@ test('restore validates duplicate IDs and preserves genuine original confirmatio
   assert.equal(restored.updatedAt, NOW);
 });
 
-test('the 400-item limit and bounded audit history prevent unlimited growth', () => {
+test('the item limit and recent receipt window retain displaced history', () => {
   const item = validateItem(food(), NOW);
-  const state = { ...fixtureState(), items: Array.from({ length: 400 }, (_, index) => ({ ...item, id: `food-${index}` })) };
-  assert.throws(() => mutation(state, 'upsert', { item: food({ id: 'one-too-many' }) }), /at most 400 items/);
+  const state = { ...fixtureState(), items: Array.from({ length: 10_000 }, (_, index) => ({ ...item, id: `food-${index}` })) };
+  assert.throws(() => mutation(state, 'upsert', { item: food({ id: 'one-too-many', name: 'New lot', category: 'prepared' }) }), /at most 10000 items/);
   const withHistory = { ...fixtureState(), events: Array.from({ length: 100 }, (_, index) => ({ id: `old-${index}` })), operationIds: Array.from({ length: 1000 }, (_, index) => ({ id: `old-${index}`, at: NOW })) };
   const updated = mutation(withHistory, 'preferences', { preferences: ['按库存排餐'] });
   assert.equal(updated.events.length, 100);
   assert.equal(updated.operationIds.length, 1000);
   assert.equal(updated.operationIds.at(-1).id, 'preferences-0');
+  assert.deepEqual(updated.operationHistory, [withHistory.operationIds[0]]);
 });
 
 function plan(overrides = {}) {

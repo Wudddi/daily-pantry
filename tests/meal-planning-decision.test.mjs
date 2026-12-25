@@ -101,7 +101,7 @@ test('familiar meals plus full current habits preserve all inventory pagination 
   const before=structuredClone(source); frozen(source);
   let cursor, first; const all=[];
   do {
-    const page=readPlanningInventory(source,{limit:11,...(cursor?{cursor,expectedRevision:source.revision}:{})},NOW);
+    const page=readPlanningInventory(source,{scope:'all',limit:11,...(cursor?{cursor,expectedRevision:source.revision}:{})},NOW);
     assert.ok(JSON.stringify(page).length<=page.charBudget);
     assert.equal(page.contextRevision,source.revision);
     if(!first) {

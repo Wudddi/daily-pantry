@@ -4,9 +4,16 @@ A personal food inventory and meal-planning app with a Model Context Protocol (M
 
 This is a sanitized copy of an actively used personal project. **All bundled food and body-measurement seed data is fictional.** Production records, private logs, credentials, hosting identity and the original Git history are excluded.
 
+## Inventory lookup and safe retries
+
+Call `read_food_inventory` without filters for current stock and planning context. Search with `scope=history` for old batches or `scope=all` and a `query` to check for a matching purchase. Continue with `nextCursor` as `cursor`, the original `revision` as `expectedRevision`, and the same filters. For full details, use `itemId` without list filters. The response reports global capacity separately from the matching count.
+
+Reuse the same operation ID and payload after a lost response. When the server cannot verify a prior operation, check its activity and the current balance before submitting a correction. A new ID represents a separate operation. Matching packaged products can be restocked with the confirmed new total. New recipe batches need their own IDs.
+
 ## Features
 
 - Inventory categories, storage, explicit freshness facts and nutrition sources.
+- Up to 10,000 records shared by current and historical inventory. Search depleted and archived items by product and filter by category. Archiving keeps the record and its links to past meals.
 - Immediately visible, editable daily menus with meal nutrition and combined daily ingredient totals.
 - Named, expandable recipe groups with absolute half/whole/custom servings.
 - Move a share of a recipe remaining uneaten to another meal without changing daily ingredient totals.

@@ -108,7 +108,7 @@ test('full stock coverage survives all priority pages with category totals and n
   const before = JSON.stringify(source); freeze(source);
   const all = []; let cursor, first;
   do {
-    const page = readPlanningInventory(source, { limit: 13, ...(cursor ? { cursor, expectedRevision: 8 } : {}) }, AT);
+    const page = readPlanningInventory(source, { scope: 'all', limit: 13, ...(cursor ? { cursor, expectedRevision: 8 } : {}) }, AT);
     if (!first) first = page;
     else for (const key of ['candidateCoverage', 'recentMenuCoverage', 'selectionRules']) assert.ok(!(key in page));
     assert.ok(JSON.stringify(page).length <= page.charBudget);
@@ -139,7 +139,9 @@ test('compact inventory preserves verified product aliases without changing IDs,
   const canonical = result.items.find(item => item.id === 'canonical-yogurt');
   assert.deepEqual(canonical.aliases, ["0% Greek yogurt"]);
   assert.equal(canonical.recentAcceptedMenuDays, 0, 'aliases do not rewrite history or transfer other item IDs');
-  assert.ok(result.items.some(item => item.id === 'old-yogurt' && item.status === 'archived'));
+  assert.ok(!result.items.some(item => item.id === 'old-yogurt'));
+  const earlier = readPlanningInventory(source, { scope: 'history', query: '0% Greek' }, AT);
+  assert.ok(earlier.items.some(item => item.id === 'old-yogurt' && item.status === 'archived'));
   canonical.aliases.push('响应副本');
   assert.equal(JSON.stringify(source), before);
 });

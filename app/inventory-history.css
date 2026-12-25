@@ -1,0 +1,75 @@
+.record-capacity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem 1.2rem;
+  margin-top: .7rem;
+  color: #526649;
+  font-size: .875rem;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+.record-capacity span { white-space: nowrap; }
+.record-capacity b { font-weight: 600; color: #30543c; margin-inline-start: .2rem; }
+.record-capacity .capacity-full, .record-capacity .capacity-full b { color: #8a441c; }
+.inventory-retention-note, .history-matches {
+  margin: .8rem .2rem 1rem;
+  font-size: .875rem;
+  line-height: 1.65;
+  color: #526649;
+}
+.inventory-panel .history-matches { margin-inline: 1.3rem; }
+.inventory-workspace .inventory-scope-tabs > button:last-child {
+  box-shadow: inset 0 0 0 1px #cddbc7;
+}
+.inventory-workspace .inventory-scope-tabs > button small { font-size: .8125rem; }
+.inventory-workspace .inventory-panel .inventory-tabs .inventory-tab { font-size: .875rem; }
+.inventory-workspace .inventory-tab > span { font-size: .75rem; }
+.inventory-workspace .inventory-panel .search-field input,
+.inventory-journal .search-field input { font-size: 1rem; min-width: 0; min-height: 44px; color: #31543f; }
+.inventory-journal .search-field { max-width: 26rem; width: 100%; margin: .8rem 0; padding-block: 0; color: #526649; }
+.inventory-journal .search-field button { color: #456340; min-height: 44px; min-width: 36px; align-items: center; justify-content: center; }
+.inventory-journal .search-field input::placeholder { color: #64745f; }
+.inventory-journal .event-row { flex-wrap: wrap; }
+.inventory-journal .event-row > div { min-width: 10rem; overflow-wrap: anywhere; }
+.inventory-journal .event-row strong { color: #32543e; font-size: 1rem; }
+.inventory-journal .event-row p { font-size: .875rem; color: #495f40; }
+.inventory-journal .event-row time { color: #5c7151; font-size: .8125rem; }
+.record-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem 1rem;
+  padding: .75rem 1.375rem;
+  color: #526649;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-top: 5rem;
+  border-bottom: 1px solid #e5ebdf;
+}
+.inventory-journal .record-pages { padding-inline: 0; }
+.record-pages > div { display: flex; gap: .4rem; align-items: center; }
+.record-pages button, .record-pages select {
+  background: #fcfdf9;
+  border: 1px solid #d6e1cf;
+  border-radius: .45rem;
+  color: #32543e;
+  padding: .5rem .75rem;
+  min-height: 44px;
+  font-size: .875rem;
+  cursor: pointer;
+}
+.record-pages button:disabled { opacity: .5; cursor: default; }
+.record-pages button:enabled:hover { background: #eef4e8; }
+.record-pages label { position: relative; }
+.record-pages label svg { pointer-events: none; position: absolute; right: .5rem; top: 50%; transform: translateY(-50%); }
+.record-pages select { appearance: none; padding-right: 1.8rem; font-size: 1rem; }
+.record-pages :is(button,select):focus-visible { outline: 2px solid #456940; outline-offset: 2px; }
+@media(max-width: 680px) {
+  .inventory-workspace .page-heading { flex-wrap: wrap; }
+  .inventory-workspace .page-heading > div { flex: 1 1 13rem; }
+  .record-capacity { gap: .2rem .8rem; }
+  .record-pages { padding-inline: .75rem; }
+  .record-pages > div { flex-wrap: wrap; justify-content: space-between; width: 100%; }
+  .record-pages button { padding-inline: .45rem; }
+}

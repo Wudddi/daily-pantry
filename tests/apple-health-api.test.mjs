@@ -189,6 +189,73 @@ async function seedPlanning(records, owner = actor) {
   }
 }
 
+test('current stock, history and product lookup keep ID and revision without leaking meal or health context', async () => {
+  reset();
+  const { inventory, health } = planningFixture();
+  const old = validateItem({ id: 'prior-lot', name: 'Fixture snack', category: 'prepared', quantity: 0, unit: 'g',
+    aliases: ['Demo cookies'] }, AT);
+  inventory.items.push(old);
+  await seedPlanning({ inventory, health });
+  const before = writeCount();
+  const { tools } = await rpc();
+  const schema = tools.find(tool => tool.name === 'read_food_inventory').inputSchema.properties;
+  assert.deepEqual(schema.scope.enum, ['current', 'history', 'all']);
+  assert.equal(schema.query.maxLength, 160);
+  const read = async options => (await rpc('read_food_inventory', options)).structuredContent;
+  const daily = await read({ targetDate: DAY });
+  assert.equal(daily.scope, 'current');
+  assert.equal(daily.capacity.total, inventory.items.length);
+  assert.ok(daily.contextIncluded && daily.planningInsights.available);
+  assert.ok(!daily.items.some(item => item.id === old.id));
+  assert.equal((await read({ query: 'demo cookies' })).total, 0);
+  for (const params of [{ scope: 'all', query: 'demo cookies' }, { scope: 'history' }]) {
+    const found = await read({ ...params, expectedRevision: daily.revision });
+    assert.equal(found.contextIncluded, false);
+    assert.equal(found.items.find(item => item.id === old.id).restockMode, 'new_batch_only');
+    assert.doesNotMatch(JSON.stringify(found), /PRIVATE_|"planningInsights"|"healthContext"|"preferences"|"dietContext"/);
+  }
+  const complete = await read({ itemId: old.id, expectedRevision: daily.revision });
+  assert.deepEqual(JSON.parse(complete.text), old);
+  assert.equal(writeCount(), before);
+});
+
+test('large inventory backups are isolated from normal writes and failed requests preserve all receipts', async () => {
+  reset();
+  const { GET: read, POST: save } = await import(await routeModule('app/api/inventory/route.ts'));
+  const inventory = { schemaVersion: 1, revision: 5, updatedAt: AT, items: [], preferences: [], events: [], plans: [],
+    operationIds: [], operationHistory: [{ id: 'archived-receipt', at: AT }], eventHistory: [{ id: 'original', detail: 'Original' }] };
+  await seedPlanning({ inventory });
+  const endpoint = origin + '/api/inventory';
+  const items = Array.from({ length: 1000 }, (_, n) => validateItem({ id: 'demo-' + n, name: 'Lot ' + n,
+    category: 'prepared', unit: 'g', quantity: n % 2 ? 20 : 0, notes: 'Fixture '.repeat(32) }, AT));
+  const restore = { operationId: 'large', expectedRevision: 5, action: 'restore', items, preferences: [] };
+  assert.ok(JSON.stringify(restore).length > 512000);
+  const write = (value, fields = {}) => save(new Request(endpoint, { method: 'POST',
+    headers: { ...headers, ...fields }, body: JSON.stringify(value) }));
+  const mark = { 'x-pantry-restore': '1' };
+  assert.equal((await write(restore)).status, 413);
+  assert.equal((await write({ ...restore, action: 'consume' }, mark)).status, 400);
+  assert.equal((await write(restore, { ...mark, origin: 'https://example.invalid' })).status, 403);
+  blockNextWrite();
+  assert.equal((await write(restore, mark)).status, 409);
+  const stored = async () => (await env.BUCKET.get('inventory/v1/fixture.json')).json();
+  assert.deepEqual(await stored(), inventory);
+  const result = await write(restore, mark);
+  assert.equal(result.status, 200);
+  const saved = await result.json();
+  assert.equal(saved.state.items.length, 1000);
+  assert.equal(saved.state.operationHistory, undefined);
+  assert.equal(saved.state.operationIds, undefined);
+  const count = writeCount();
+  assert.equal((await write(restore, mark)).status, 200);
+  assert.equal(writeCount(), count);
+  assert.deepEqual(await (await read(new Request(endpoint, { headers }))).json(), saved);
+  const after = await stored();
+  assert.deepEqual(after.operationHistory, inventory.operationHistory);
+  assert.deepEqual(after.eventHistory, inventory.eventHistory);
+  assert.equal(after.revision, 6);
+});
+
 test('planning insights require a valid date and signed-in owner with isolated read-only responses', async () => {
   reset();
   const original = planningFixture(), other = planningFixture();

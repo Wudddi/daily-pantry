@@ -37,6 +37,11 @@ test('finished foods, flavored foods and incidental references never become baki
     'Cocoa Roasted Almonds', 'Dill Pickle Chips', '含可可粉的布朗尼', '蒜香黄油酱', '抹茶味酸奶', 'Nutritional Yeast']) {
     assert.equal(bakingIngredientKind(item(name)), null, name);
   }
+  for (const name of ['Matcha mochi', 'Dark Chocolate Mochi', '\u9ed1\u5de7\u70e4\u5e74\u7cd5']) {
+    const dessert = item(name, 'dessert', { aliases: ['chocolate chips'] });
+    assert.equal(bakingIngredientKind(dessert), null);
+    assert.equal(effectivePantryCategory(dessert), 'dessert');
+  }
   assert.equal(bakingIngredientKind(item('Chocolate chip cookie', 'dessert', { aliases: ['chocolate chips'] })), null);
   for (const category of ['supplement', 'prepared', 'bread', 'pickled', 'spice', 'dried_goods']) {
     assert.equal(bakingIngredientKind(item('Cocoa Powder', category)), null, category);

@@ -2,6 +2,14 @@
 
 This log records application changes. Private inventory, health records and audit events are not release notes and are not published here.
 
+## 2026-12-25
+
+- Raised the shared inventory limit from 400 to 10,000 records. Current and historical views keep the same IDs, balances, labels, batch notes and accounting links. The header shows how many more records fit.
+- Added searchable, paged history for depleted and archived foods and older activity. Restocks reuse matching products while newly prepared batches keep distinct records.
+- Protected dated preparation batches with estimated nutrition from product restocks. Finished mochi desserts stay out of the baking ingredient list.
+- Made current inventory the default for planning reads. Added targeted history and product searches, revision checks across pages and direct access to previous menu ingredients.
+- Retained operation receipts beyond the recent 1,000 changes. Retries of extra consumption now reuse the original request. Conflicting retries, unverifiable old operations and unsafe backup replacements stop for review.
+
 ## 2026-12-21
 
 - Added a compact Today/Tomorrow summary to weight and training records. Meal planning, menu edits, menu checks, planning memory and training reads now include fresh analysis from the same private records.

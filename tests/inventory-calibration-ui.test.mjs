@@ -11,7 +11,7 @@ let source=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
 source=source.replace('import HealthRecords, { LimitedTextarea } from "./health-records";','import React from "react"; const HealthRecords=()=>null; const LimitedTextarea=(props:any)=>React.createElement("textarea",props);');
 source=source.replace('import DietRecords from "./diet-records";','const DietRecords=()=>null;').replace(/import\s+["'][^"']+\.css["'];?/g,'');
 source = source.replace('import AppleHealthPanel from "./apple-health-panel";', 'const AppleHealthPanel=()=>null;').replace('import ShortcutInstall from "./shortcut-install";', 'const ShortcutInstall=()=>null;');
-source+='\nexport {FoodRow,CalibrateModal,IntentModal,PlanningIntentFields,foodBalanceCalibrationPayload,FoodReviewCenter,EventList};';
+source+='\nexport {FoodRow,ConsumeModal,CalibrateModal,IntentModal,PlanningIntentFields,foodBalanceCalibrationPayload,FoodReviewCenter,EventList,InventoryJournal};';
 function compile(react=import.meta.resolve('react')){
  const output=ts.transpileModule(source,{fileName:'inventory-calibration.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  return 'data:text/javascript;base64,'+Buffer.from(output.replace(/(?<=^import[^;\n]*\s)from\s+(["'])([^"']+)\1/gm,(_m,_q,specifier)=>'from '+JSON.stringify(specifier==='react'?react:specifier.startsWith('@/')?new URL('../'+specifier.slice(2),import.meta.url).href:import.meta.resolve(specifier)))).toString('base64');
@@ -175,6 +175,81 @@ test('inventory defaults to available, search reaches archive and clearing resto
  assert.ok(text(archive).includes('Retained balance'));assert.ok(hasRow(tree,'pending'));
  search(tree,'');tree=render();assert.ok(!hasRow(tree,'old'));assert.ok(hasRow(tree,'pending'));assert.ok(!hasRow(tree,'kensington'));
 });
+test('capacity, history filters and page jumps keep every record accessible without changing stock',()=>{
+ const host=hooks.host(),state=fixture(),template=food({status:'depleted',quantity:0});
+ state.items.push(...Array.from({length:9996},(_,index)=>({...template,id:'old-'+index,name:'Old bread '+index})),
+   {...template,id:'matcha',category:'baking',name:'Label reused',status:'archived',quantity:11},
+   {...template,id:'oil',category:'supplement',name:'Oil capsule',status:'depleted'});
+ const before=structuredClone(state);
+ host.cells[0]=state;host.cells[1]=false;
+ const render=()=>{hooks.begin(host);return Interactive.default();};
+ const click=(tree,label)=>find(tree,node=>node.props?.role==='tab'&&text(node).startsWith(label)).props.onClick();
+ const rows=tree=>{const ids=[];find(tree,node=>{if(node.type===Interactive.FoodRow)ids.push(node.props.item.id);return false;});return ids;};
+ let tree=render();
+ assert.match(text(tree),/Current inventory 2Inventory history 9,998Space left 0 \/ 10,000/);
+ assert.deepEqual(rows(tree),['broccoli','kensington']);
+ assert.equal(find(tree,node=>node.props?.className==='button primary add-button').props.disabled,true);
+ click(tree,'Inventory history');tree=render();
+ assert.equal(rows(tree).length,40);
+ const page=find(tree,node=>node.props?.['aria-label']==='Go to page');
+ page.props.onChange({target:{value:'249'}});
+ tree=render();assert.equal(rows(tree).length,38);assert.ok(rows(tree).includes('oil'));
+ click(tree,'Archived');tree=render();assert.deepEqual(rows(tree),['matcha']);
+ click(tree,'Depleted');tree=render();
+ find(tree,node=>node.props?.['aria-label']==='Search inventory history').props.onChange({target:{value:'capsule'}});
+ tree=render();assert.deepEqual(rows(tree),['oil']);
+ const previous=find(tree,node=>node.props?.['aria-label']==='Clear search');
+ previous.props.onClick();tree=render();
+ find(tree,node=>node.props?.className==='category-pill '&&text(node)==='Supplements').props.onClick();
+ assert.deepEqual(rows(render()),['oil']);
+ assert.deepEqual(state,before);
+});
+
+test('activity search and pages reach archived activity beyond the recent window in reverse order',()=>{
+ const host=hooks.host(),state=fixture();
+ const rows=Array.from({length:127},(_,index)=>({id:'evt-'+index,detail:'Entry '+index,at:AT}));
+ state.eventHistory=rows.slice(0,27);state.events=rows.slice(27);
+ const before=structuredClone(state);
+ const render=()=>{hooks.begin(host);return Interactive.InventoryJournal({state,loading:false});};
+ const shown=tree=>find(tree,node=>node.type===Interactive.EventList).props.events;
+ let tree=render();assert.deepEqual(shown(tree),rows.slice(-40));
+ find(tree,node=>node.props?.['aria-label']==='Go to page').props.onChange({target:{value:'3'}});
+ tree=render();assert.deepEqual(shown(tree),rows.slice(0,7));
+ find(tree,node=>node.props?.['aria-label']==='Search activity').props.onChange({target:{value:'Entry 0'}});
+ tree=render();assert.deepEqual(shown(tree),[rows[0]]);
+ assert.deepEqual(state,before);
+});
+
+test('retrying extra consumption after a lost response debits the original quantity once',async()=>{
+ const originalFetch=globalThis.fetch,host=hooks.host(),calls=[];
+ let state=fixture();
+ const originalRevision=state.revision;
+ host.cells[0]=state;host.cells[1]=false;
+ const render=()=>{hooks.begin(host);return Interactive.default();};
+ globalThis.fetch=async(_url,options)=>{
+  const payload=JSON.parse(options.body);
+  calls.push(payload);
+  state=applyMutation(state,payload,LATER);
+  if(calls.length===1)throw new Error('Response lost');
+  return {ok:true,status:200,json:async()=>({state})};
+ };
+ try{
+  const tree=render(),stateRef=host.cells.filter(cell=>cell&&typeof cell==='object'&&'current' in cell&&cell.current===null).at(-1);
+  stateRef.current=state;
+  find(tree,node=>node.type===Interactive.FoodRow&&node.props.item.id==='broccoli').props.onConsume();
+  const submit=()=>find(render(),node=>node.type===Interactive.ConsumeModal).props.onSave(75,'Extra serving');
+  await submit();
+  stateRef.current=state;
+  await submit();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0],calls[1]);
+  assert.equal(state.revision,originalRevision+1);
+  assert.equal(state.items.find(item=>item.id==='broccoli').quantity,425);
+  assert.equal(state.events.filter(event=>event.id===calls[0].operationId).length,1);
+  assert.equal(find(render(),node=>node.type===Interactive.ConsumeModal),null);
+ }finally{globalThis.fetch=originalFetch;}
+});
+
 test('quick planning editor saves only intent and priority and rejects a stale modal',async()=>{
  const originalFetch=globalThis.fetch,host=hooks.host(),calls=[];
  let state=fixture();

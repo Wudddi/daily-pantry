@@ -74,6 +74,22 @@ test('replacement search follows verified aliases and current soft priorities wh
   assert.deepEqual(state, before);
 });
 
+test('historical names stay out of replacement search but explicit and original meal IDs remain readable', () => {
+  const state = fixture();
+  const old = Array.from({ length: 405 }, (_, i) => ({
+    ...item('lot-' + i, 'prepared', 'g', 0, 80), name: 'Batch ' + i, status: i % 2 ? 'depleted' : 'archived',
+  }));
+  state.items.push(...old, { ...item('new-lot', 'prepared', 'g', 40, 80), name: 'Batch current' });
+  Object.assign(state.items.find(row => row.id === 'a'), { status: 'depleted', quantity: 0 });
+  const filters = { planId: 'day', mealIds: ['lunch'], foodQuery: 'batch' };
+  const found = readFoodPlanEditContext(state, filters).inventoryCandidates;
+  assert.deepEqual(found.items.map(row => row.id), ['new-lot', 'a', 'mushroom']);
+  assert.equal(found.items[1].canUse, false);
+  const explicit = readFoodPlanEditContext(state, { ...filters, candidateItemIds: ['lot-22'] }).inventoryCandidates;
+  assert.equal(explicit.items[0].id, 'lot-22');
+  assert.equal(explicit.items[0].canUse, false);
+});
+
 test('one focused read returns stable target lines, small explicit candidates and shared totals without full-day or supplement text', () => {
   const state = fixture(), before = structuredClone(state);
   const result = readFoodPlanEditContext(state, { date: '2026-10-19', mealIds: ['lunch'], candidateItemIds: ['tomato', 'empty-bread', 'fish'] });

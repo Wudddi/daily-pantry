@@ -68,6 +68,22 @@ test('prepared meals and recipe batches remain independent even when names match
   }
 });
 
+test('dated prep IDs keep estimated desserts separate even across restocks', () => {
+  for (const id of ['prep-20230101-example', 'prep-2023-01-01-example']) {
+    const batch = yogurt({ id, name: 'Dark chocolate mochi', category: 'dessert',
+      nutrition: { ...nutrition, source: 'estimate' }, aliases: [] });
+    const before = state([batch]);
+    const original = structuredClone(before);
+    assert.equal(isReusableProduct(batch), false);
+    assert.throws(() => apply(before, 'restock', { itemId: id, quantity: 250 }), e => e.code === 'BATCH_REQUIRES_NEW_ITEM');
+    const next = apply(before, 'upsert', { item: { ...batch, id: 'prep-20230102-example' } });
+    assert.equal(next.items.length, 2);
+    assert.deepEqual(next.items[0], batch);
+    assert.deepEqual(before, original);
+    assert.equal(isReusableProduct({ ...batch, id: 'packaged-mochi' }), true);
+  }
+});
+
 test('new duplicate is rejected atomically and returns the existing product IDs', () => {
   const before = state();
   const backup = structuredClone(before);
