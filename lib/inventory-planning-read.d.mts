@@ -1,10 +1,9 @@
-import type { DailyMenuSettlementPolicy } from './daily-menu-policy.mjs';
 import type { FoodNutrition, FoodItem, NutritionSource, Unit } from './inventory-types';
 import type { PlanningPriorityMetadata } from './inventory-planning-priority.mjs';
 import type { FoodPreferencesContext } from './food-preferences-context.mjs';
 import type { MealPatternContext } from './meal-pattern-context.mjs';
 import type { ItemAccountingContext } from './inventory-accounting-context.mjs';
-import type { DailyMenuSettlementSummary } from './daily-menu-settlement-context.mjs';
+import type { DailyMenuPolicyContext, DailyMenuSettlementSummary } from './daily-menu-settlement-context.mjs';
 import type { StockForecast } from './menu-stock.mjs';
 
 export type PlanningInventoryFilters = {
@@ -70,7 +69,7 @@ export type PlanningInventoryFirstPage = PlanningInventoryPageBase & FoodPrefere
     items: { id: string; name: string; kind: string; quantity: number | null; unit: Unit; planningIntent?: FoodItem['planningIntent']; forecast?: StockForecast }[];
   };
   recentMenuCoverage: ReturnType<typeof import('./inventory-planning-priority.mjs').inventoryPlanningPriorities>['recentMenuCoverage'];
-  dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy;
+  dailyMenuSettlementPolicy?: DailyMenuPolicyContext;
   inventoryAccountingSummary?: { pendingPlanCount: number; pendingItemCount: number; instructions: string };
   selectionRules: string[];
   mealPatternReferences: MealPatternContext;

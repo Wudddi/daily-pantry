@@ -47,7 +47,8 @@ const settle = state => mutate(state, 'settle_daily_menu', {
 const kcal = totals => totals.find(total => total.key === 'kcal').value;
 
 for (const amount of [0, 4]) test('in-progress final ' + amount + ' g agrees across menu, intake, nutrition, forecast and settlement', () => {
-  const state = amount ? report(report(fixture(), 5), amount, 'correct') : report(fixture(), 0);
+  const checked = mutate(fixture(), 'set_food_personal_check', { planId: 'today', mealId: 'dinner', wholeMeal: true, checked: true });
+  const state = amount ? report(report(checked, 5), amount, 'correct') : report(checked, 0);
   const original = structuredClone(state);
   const plan = state.plans[0], meal = plan.meals[0], expected = 100 + amount * 7;
   assert.equal(meal.state, 'in_progress');

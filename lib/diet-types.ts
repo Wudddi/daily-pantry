@@ -42,7 +42,7 @@ export type DailySupplementView = { plan: DietPlan | null; virtual: boolean; sou
 export type IntakeMode = 'append' | 'correct' | 'complete';
 export type DoseReport = { doseId: string; mode?: IntakeMode; entries?: ActualEntryInput[]; matchesPlannedDose?: boolean; actualTime?: string | null; actualTimeText?: string; actualMealId?: string | null; sourceText?: string };
 export type MealReport = { mealId: string; mode?: IntakeMode; entries?: ActualEntryInput[]; matchesPlannedFood?: boolean; actualTime?: string | null; actualTimeText?: string; sourceText?: string; actualRecipeGroups?: ActualRecipeGroup[] };
-/** Personal reminders never represent actual intake or inventory consumption. */
+/** Saving a check makes no immediate debit. Enabled settlement reads the saved selection. */
 export type PersonalFoodCheckInput = { planId: string; mealId: string; checked: boolean } &
   ({ lineIds: string[]; wholeMeal?: never } | { wholeMeal: true; lineIds?: never });
 export type DietAction =

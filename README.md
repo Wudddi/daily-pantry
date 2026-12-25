@@ -29,7 +29,11 @@ Reuse the same operation ID and payload after a lost response. When the server c
 - [Planning notes](docs/planning-insights.md) that compare working sets, flag recovery patterns, review food and weight trends and identify meals around training.
 - Localized interface text and unit/storage labels, with English defaults for public exports and Chinese for the owner's private instance.
 
-Saving, adopting or editing a menu does **not** consume inventory. Personal food checkmarks are reminders that Chat can read as advisory selection context. An explicit request to settle checked foods uses the latest selection together with existing actual records and credits, recording and deducting only the unaccounted difference. Checking alone records no intake or stock change; unchecked never means uneaten. Explicit actual-intake reports and an optional end-of-day policy have separate accounting semantics. Meal completion does not imply supplement use.
+Saving, adopting or editing a menu does **not** consume inventory. Saving a food check has no immediate effect on stock. Chat can read the selection without treating it as a reported meal or a supplement dose.
+
+When automatic settlement is enabled, the daily run counts saved food checks and explicit intake reports. It skips unchecked, unreported items and credits matching earlier debits once. Final reports and corrections take precedence. An unsubmitted intake draft pauses settlement. A dated preview identifies this policy as `checked_and_reported` and returns confirmation counts before the conditional write.
+
+Each day settles once. Later changes to checks alone do not reopen a receipt. Report intake or submit a correction to reconcile a difference. Historical menu-based receipts retain their original basis.
 
 ## Local development
 

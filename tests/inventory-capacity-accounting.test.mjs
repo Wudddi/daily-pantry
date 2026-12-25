@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMutation, validateItem } from '../lib/inventory.mjs';
 import { inventoryCapacity } from '../lib/inventory-capacity.mjs';
+import { checkAllMeals } from './fixtures/checked-menu.mjs';
 
 const date = '2026-03-10', planId = 'fixture-' + date;
 const initial = '2026-03-09T13:00:00.000Z';
@@ -39,7 +40,7 @@ function withEarlyReport() {
       plannedItems: [{ id: slot + '-line', itemId: index ? 'rice' : 'oats', quantity: 100, unit: 'g' }],
     })),
   };
-  const state = mutate(fixture(400), 'save_meal_plan_draft', { plan });
+  const state = checkAllMeals(mutate(fixture(400), 'save_meal_plan_draft', { plan }));
   return mutate(state, 'record_meal_intake', { planId, meals: [
     { mealId: 'breakfast', mode: 'complete', entries: [entry('oats', 100)] },
     { mealId: 'lunch', mode: 'append', entries: [entry('rice', 60)] },

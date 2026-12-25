@@ -94,7 +94,8 @@ test('package exception survives midnight, while other foods are debited once an
   assert.deepEqual(preview.debits.map(line=>line.itemId),['side']);
   const confirmed=act(initialMenu,'confirm_checklist_intake',{...input,planId:'today',expectedFingerprint:preview.fingerprint,confirmed:true});
   assert.deepEqual(settle(confirmed).items.map(row=>row.quantity),[2.5,70]);
-  let nightly=settle(initialMenu);
+  const marked=act(initialMenu,'set_food_personal_check',{planId:'today',mealId:'meal',wholeMeal:true,checked:true});
+  let nightly=settle(marked);
   assert.deepEqual(nightly.items.map(row=>row.quantity),[2.5,70]);
   assert.deepEqual(current(nightly).dailySettlement.manualPackageIds,['mix']);
   nightly=act(nightly,'restock',{itemId:'mix',quantity:4},later);

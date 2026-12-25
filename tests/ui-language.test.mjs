@@ -48,8 +48,12 @@ function probe(language) {
     const nav=render(Home), portions=render(Portions,{plan,items:state.items,revision:state.revision,mealId:'breakfast',groupId:'brownie',busy:false,mutate,onClose(){}});
     const picker=render(Picker,{plan,items:state.items,revision:state.revision,mealId:'breakfast',busy:false,mutate,onClose(){}});
     const calendar=render(Calendar,{days:[],month:'2026-11',selectedDate:'2026-11-06',onMonthChange(){},onSelectDate(){}});
+    const Checklist=await load('app/day-food-checklist.tsx');
+    const checkProps={plan,items:state.items,revision:state.revision,busy:false,mutate,automaticSettlement:true};
+    const beforeSettlement=render(Checklist,checkProps);
+    const afterSettlement=render(Checklist,{...checkProps,plan:{...plan,dailySettlement:{basis:'checked_and_reported',accounting:'settled'}}});
     const date=new Intl.DateTimeFormat(uiLocale(),{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date('2026-11-01T12:00:00Z'));
-    console.log(JSON.stringify({language:getUiLanguage(),locale:uiLocale(),nav,portions,picker,calendar,date,
+    console.log(JSON.stringify({language:getUiLanguage(),locale:uiLocale(),nav,portions,picker,calendar,date,beforeSettlement,afterSettlement,
       bag:unitLabel('袋',0.5),cold:storageLabel('冷藏'),frozen:storageLabel('冷冻'),rawUnit:state.items[0].unit,
       originalText:uiText('DEMO user note: 香蕉 1 条'),unchanged:JSON.stringify(state)===before,
       actualCount:plan.meals.reduce((count,meal)=>count+meal.actualEntries.length,0),stock:state.items.map(item=>item.quantity)}));
@@ -72,6 +76,9 @@ test('the private Chinese interface keeps navigation, whole-recipe controls, inv
   for (const label of ['半份', '整份', '自定义', '保存']) assert.ok(view.portions.includes(label), label);
   assert.match(view.picker, /从库存添加/);
   assert.match(view.picker, /冷藏/);
+  assert.match(view.beforeSettlement, /勾选时不立即扣库存/);
+  assert.match(view.beforeSettlement, /已保存的勾选份量和已报告的实吃量，重合部分只算一次/);
+  assert.match(view.afterSettlement, /再勾选不会重新结算/);
   assert.equal(view.bag, '袋');
   assert.equal(view.cold, '冷藏');
   assert.equal(view.frozen, '冷冻');
@@ -87,6 +94,9 @@ test('the English public configuration or explicit test override keeps the same 
   for (const label of ['Half portion', 'Whole portion', 'Custom', 'Save']) assert.ok(view.portions.includes(label), label);
   assert.match(view.picker, /Add from inventory/);
   assert.match(view.picker, /Refrigerated/);
+  assert.match(view.beforeSettlement, /Checking food does not deduct stock immediately/);
+  assert.match(view.beforeSettlement, /Overlapping amounts count once/);
+  assert.match(view.afterSettlement, /New checks do not rerun it/);
   assert.equal(view.bag, 'bags');
   assert.equal(view.cold, 'Refrigerated');
   assert.equal(view.frozen, 'Frozen');

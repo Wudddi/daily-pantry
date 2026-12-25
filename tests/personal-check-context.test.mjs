@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aiFoodReadState, personalFoodCheckContext } from '../lib/ai-food-read-state.mjs';
+import { aiFoodReadState, personalFoodCheckContext, settlementCheckContext } from '../lib/ai-food-read-state.mjs';
 import { readIntakeDraft, readDietRecords } from '../lib/diet.mjs';
 import { readFoodPlanEditContext } from '../lib/diet-edit-read.mjs';
 import { fixture, plan, copy, mutate, recipeMoves, ID, AT } from './fixtures/food-layout.mjs';
@@ -8,6 +8,10 @@ import { fixture, plan, copy, mutate, recipeMoves, ID, AT } from './fixtures/foo
 test('valid personal reminders are detached current-row references and never actual evidence', () => {
   const state = fixture({ pending: true }), before = copy(state), result = personalFoodCheckContext(plan(state));
   assert.equal(result.available, true); assert.equal(result.basis, 'personal_reminder');
+  assert.equal(result.inventoryEffectOnCheck, 'none');
+  assert.equal(result.automaticSettlementBasis, 'checked_and_reported');
+  assert.match(result.instructions, /skips unchecked unreported food/);
+  assert.match(result.instructions, /corrections including zero take priority/);
   assert.equal(result.actualIntakeEvidence, false); assert.equal(result.savedAt, AT);
   assert.deepEqual(result.rows.find(row => row.lineId === 'square-oats'), {
     sourceMealId: 'breakfast', lineId: 'square-oats', checked: true, displayMealId: 'breakfast', updatedAt: AT,
@@ -56,6 +60,7 @@ test('deleted checks never migrate by SKU and conflicting or malformed entries d
   assert.ok(!result.rows.some(row => ['square-oats', 'square-egg', 'square-milk'].includes(row.lineId)));
   assert.ok(result.staleReferenceCount > 0); assert.ok(result.invalidReferenceCount > 0);
   assert.equal(result.truncated, true);
+  assert.deepEqual(settlementCheckContext(source), result);
   assert.ok(!JSON.stringify(result).includes('PRIVATE_REMINDER_CONTENT'));
 });
 
@@ -85,6 +90,31 @@ test('one meal with 100 rows is complete while 101 rows across meals are explici
   assert.equal(narrowed.includedRows, 1); assert.equal(narrowed.rows[0].lineId, 'last'); assert.equal(narrowed.truncated, false);
   assert.throws(() => personalFoodCheckContext(source, { maxRows: 0 }));
   assert.throws(() => personalFoodCheckContext(source, { maxRows: 101 }));
+});
+
+test('the internal check projection includes all 1600 meal lines without relaxing the public cap', () => {
+  const meals = Array.from({ length: 16 }, (_, index) => ({
+    id: 'meal-' + index, plannedItems: Array.from({ length: 100 }, (_, i) => ({
+      id: 'line-' + i, itemId: 'shared-product', quantity: 1, unit: 'g',
+    })),
+  }));
+  const checks = meals.flatMap(meal => meal.plannedItems.map(line => ({
+    mealId: meal.id, lineId: line.id, checked: meal.id === 'meal-15' && line.id === 'line-99', updatedAt: AT,
+  })));
+  const input = { meals, personalFoodChecks: { version: 1, updatedAt: AT, checks } };
+  const before = copy(input), publicRead = personalFoodCheckContext(input), full = settlementCheckContext(input);
+  assert.equal(publicRead.includedRows, 100);
+  assert.equal(publicRead.truncated, true);
+  assert.equal(full.includedRows, 1600);
+  assert.equal(full.truncated, false);
+  assert.deepEqual(full.rows.filter(row => row.checked), [{
+    sourceMealId: 'meal-15', lineId: 'line-99', checked: true, displayMealId: 'meal-15', updatedAt: AT,
+  }]);
+  assert.deepEqual(input, before);
+  input.meals.push({ id: 'extra', plannedItems: [{ id: 'extra', quantity: 1 }] });
+  assert.equal(settlementCheckContext(input).truncated, true);
+  input.personalFoodChecks.checks.push({ mealId: 'extra', lineId: 'extra', checked: true, updatedAt: AT });
+  assert.equal(settlementCheckContext(input).available, false);
 });
 
 test('all targeted read paths expose only advisory references and leave pending drafts, actuals and stock unchanged', () => {

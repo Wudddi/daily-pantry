@@ -1,11 +1,10 @@
-import type { DailyMenuSettlementPolicy } from './daily-menu-policy.mjs';
 import type { AccountingWarning, DietPlan, Meal, PlannedFood, ActualEntry, MealSlot } from './diet-types';
 import type { FoodItem, FoodFreshness, Plan } from './inventory-types';
 import type { DietHistoryRecord } from './diet-history-types';
 import type { PlanningPriorityMetadata } from './inventory-planning-priority.mjs';
 import type { FoodPreferencesContext } from './food-preferences-context.mjs';
 import type { ItemAccountingContext } from './inventory-accounting-context.mjs';
-import type { DailyMenuSettlementSummary } from './daily-menu-settlement-context.mjs';
+import type { DailyMenuPolicyContext, DailyMenuSettlementSummary } from './daily-menu-settlement-context.mjs';
 import type { PersonalCheckContext } from './ai-food-read-state.mjs';
 
 export type DietEditState = {
@@ -47,7 +46,7 @@ export type FoodPlanEditMeal = {
 };
 export type FoodPlanEditContext = FoodPreferencesContext & {
   planningBrief?: import('./plan-guidance.mjs').PlanningBrief;
-  revision: number; dailyMenuSettlementPolicy?: DailyMenuSettlementPolicy;
+  revision: number; dailyMenuSettlementPolicy?: DailyMenuPolicyContext;
   contextCharBudget: number; preferencesJsonCharacters: number; preferencesContextJsonCharacters: number; charBudget: number;
   plan: { id: string; date: string; title: string; status: string; hasDraft: boolean; editBase: 'draft' | 'active';
     foodLayoutOverrides: import('./food-layout.mjs').FoodLayoutMove[]; foodLayoutFingerprint: string;

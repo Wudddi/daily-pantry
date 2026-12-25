@@ -303,18 +303,52 @@ test('MCP offers actual combinations and respects favorites, hidden dishes and l
   assert.deepEqual(store.current().items, state.items);
   assert.deepEqual(store.current().plans, state.plans);
 });
-test('the scheduled MCP writer honors actor policy, dry-run and repeated daily processing without using personal marks',async()=>{
-  const s=mealFixture();s.dailyMenuSettlementPolicy={version:1,enabled:true,timeZone:'America/Toronto',startsOn:'2026-10-25',updatedAt:NOW,sourceText:'明确开启自动结算'};
-  s.plans.find(p=>p.id==='auto-day').personalFoodChecks={version:1,checks:[{mealId:'lunch',lineId:'food-line',checked:false,updatedAt:NOW}],updatedAt:NOW};store.reset(s);
+test('the scheduled MCP writer honors actor policy, dry-run and only the checked line on repeated daily processing',async()=>{
+  const s=markedMealFixture();s.dailyMenuSettlementPolicy={version:1,enabled:true,timeZone:'America/Toronto',startsOn:'2026-10-25',updatedAt:NOW,sourceText:'Explicitly enabled automatic settlement'};
+  store.reset(s);
   let r=await rpc('tools/call',{name:'settle_due_daily_menus',arguments:{dryRun:true}});assert.equal(r.isError,false);assert.equal(store.current().items[0].quantity,200);assert.equal(store.mutations().length,0);
   r=await rpc('tools/call',{name:'settle_due_daily_menus',arguments:{dryRun:false}});assert.equal(r.isError,false);assert.equal(store.current().items[0].quantity,140);
-  const saved=store.current().plans.find(p=>p.id==='auto-day');assert.equal(saved.dailySettlement.basis,'auto_planned');assert.equal(saved.meals[0].actualEntries.length,0);assert.equal(saved.personalFoodChecks.checks[0].checked,false);
+  const saved=store.current().plans.find(p=>p.id==='auto-day');assert.equal(saved.dailySettlement.basis,'checked_and_reported');assert.equal(saved.meals[0].actualEntries.length,0);assert.deepEqual(saved.personalFoodChecks.checks.map(row=>row.checked),[true,false]);
   await rpc('tools/call',{name:'settle_due_daily_menus',arguments:{dryRun:false}});assert.equal(store.current().items[0].quantity,140);
   const details=await rpc('tools/call',{name:'read_diet_records',arguments:{recordId:'auto-day'}});assert.equal(details.isError,false);
   assert.ok(!JSON.stringify(details.structuredContent).includes('personalFoodChecks'));
   const context=JSON.parse(details.structuredContent.text).personalCheckContext;
-  assert.equal(context.actualIntakeEvidence,false);assert.deepEqual(context.rows.map(row=>({lineId:row.lineId,checked:row.checked})),[{lineId:'food-line',checked:false}]);
+  assert.equal(context.actualIntakeEvidence,false);assert.deepEqual(context.rows.map(row=>({lineId:row.lineId,checked:row.checked})),[{lineId:'food-line',checked:true},{lineId:'dinner-food',checked:false}]);
 });
+
+for (const checked of [false, true]) {
+  test('dated evening MCP settlement previews the saved selection and charges once, checked=' + checked, async t => {
+    const date = '2026-10-25', evening = date + 'T23:15:00Z';
+    t.mock.timers.enable({apis:['Date'], now: Date.parse(date + 'T19:00:00Z')});
+    const s = markedMealFixture();
+    s.plans = s.plans.filter(p => p.id === 'auto-day');
+    s.plans[0].personalFoodChecks.checks[0].checked = checked;
+    s.dailyMenuSettlementPolicy = {version:1, enabled:true, timeZone:'America/Toronto', startsOn:date, updatedAt:NOW, sourceText:'Explicitly enabled automatic settlement'};
+    store.reset(s, evening);
+    const run = async (args = {dryRun:true}) => {
+      const r = await rpc('tools/call',{name:'settle_due_daily_menus', arguments:{date, ...args}});
+      assert.equal(r.isError, false);
+      return r.structuredContent;
+    };
+    const early = await run();
+    assert.equal(early.reason, 'before_cutoff');
+    assert.equal(early.settlementBasis, 'checked_and_reported');
+    assert.equal(early.confirmationCounts.checkedLineCount, Number(checked));
+    assert.equal(early.confirmationCounts.reportedEntryCount, 0);
+    t.mock.timers.setTime(Date.parse(evening));
+    const preview = await run();
+    assert.equal(preview.ready, true);
+    assert.equal(preview.inventoryEffect, 'none');
+    assert.equal(store.mutations().length, 0);
+    const apply = {dryRun:false, expectedRevision:preview.revision};
+    const receipt = await run(apply);
+    assert.equal(receipt.result.dailySettlement.basis, 'checked_and_reported');
+    assert.equal(receipt.stockChangeCount, Number(checked));
+    assert.equal((await run(apply)).reason, 'already_processed');
+    assert.equal(store.current().items[0].quantity, checked ? 140 : 200);
+    assert.equal(store.mutations().length, 1);
+  });
+}
 
 let reminderSequence=0;
 function markedMealFixture() {
@@ -364,13 +398,13 @@ test('targeted MCP day reads expose the latest checked and unchecked reminders a
   assert.equal(latest.structuredContent.personalCheckContext.rows[0].updatedAt,'2026-10-26T15:10:00.000Z');assert.deepEqual(store.current(),updated);
 });
 
-test('partial actuals and menu settlement stay independent of advisory checks without duplicate rows, intake or stock deduction on reads',async()=>{
+test('partial actuals are credited against checked food and repeat reads cannot duplicate rows, intake or stock deductions',async()=>{
   let state=markedMealFixture();
   state=applyMutation(state,{action:'record_meal_intake',operationId:'advisory-partial-actual',expectedRevision:state.revision,planId:'auto-day',mealId:'lunch',entries:[{id:'stable-actual-food',itemId:'food',quantity:20,unit:'g',sourceText:'The user explicitly reported eating 20 g.'}],sourceText:'A partial actual report, independent of reminders.'},NOW);
   state.dailyMenuSettlementPolicy={version:1,enabled:true,timeZone:'America/Toronto',startsOn:'2026-10-25',updatedAt:NOW,sourceText:'The owner enabled midnight menu settlement.'};
   state=applyMutation(state,{action:'settle_daily_menu',operationId:'advisory-settlement',expectedRevision:state.revision,planId:'auto-day',effectiveDate:'2026-10-25',policyStartDate:'2026-10-25',confirmed:true},NOW);
   const before=structuredClone(state);store.reset(state);
-  assert.equal(state.items[0].quantity,100,'only the single 100 g daily food total is settled');
+  assert.equal(state.items[0].quantity,140,'the checked 60 g includes the earlier 20 g debit and excludes the unchecked 40 g');
   for(let attempt=0;attempt<2;attempt++) for(const [name,args] of advisoryReads) {
     const response=await rpc('tools/call',{name,arguments:args});assert.equal(response.isError,false,name);
     const context=advisoryContext(response.structuredContent);assert.equal(context.actualIntakeEvidence,false);
@@ -384,7 +418,7 @@ test('partial actuals and menu settlement stay independent of advisory checks wi
   assert.deepEqual(store.current(),before);assert.equal(store.mutations().length,0);
   const saved=store.current().plans.find(plan=>plan.id==='auto-day');
   assert.equal(saved.meals.flatMap(meal=>meal.actualEntries).length,1);assert.equal(saved.meals[0].actualEntries[0].id,'stable-actual-food');assert.equal(saved.meals[0].actualEntries[0].quantity,20);
-  assert.equal(saved.accountedDebits.find(line=>line.itemId==='food').quantity,100);assert.equal(saved.dailySettlement.source,'automatic_menu');
+  assert.equal(saved.accountedDebits.find(line=>line.itemId==='food').quantity,60);assert.equal(saved.dailySettlement.source,'automatic_menu');
 });
 
 test('MCP reads follow a moved checked recipe by display meal while retaining one canonical source per ingredient',async()=>{

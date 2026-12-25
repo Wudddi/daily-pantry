@@ -40,8 +40,8 @@ test('a saved draft is the editable current menu and needs no confirmation to sh
   const confirmed = mealNutritionView(input);
   const draft = mealNutritionView(input, { planStatus: 'draft' });
   assert.equal(draft.basisLabel, "Current meal menu");
-  assert.match(draft.note, /Calculated from the saved current menu, which remains editable\. Food inventory settles only after actual completion is reported\./);
-  assert.match(draft.note, /Calculated from the saved current menu, which remains editable\. Food inventory settles only after actual completion is reported\./);
+  assert.match(draft.note, /Nutrition uses the editable menu\. Automatic settlement includes only saved checked portions and reported intake\./);
+  assert.match(confirmed.note, /Unchecked portions are excluded from automatic settlement unless reported\./);
   assert.deepEqual(draft.totals, confirmed.totals);
   assert.deepEqual(draft.rows, confirmed.rows);
   assert.deepEqual(input, before);

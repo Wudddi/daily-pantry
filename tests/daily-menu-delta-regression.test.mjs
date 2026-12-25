@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMutation, validateItem } from '../lib/inventory.mjs';
 import { inventoryBalanceBoundary } from '../lib/inventory-balance-boundary.mjs';
+import { checkAllMeals } from './fixtures/checked-menu.mjs';
 
 const DAY = '2026-10-31';
 const INITIAL = '2026-10-30T16:00:00.000Z';
@@ -28,11 +29,11 @@ function menu(date = DAY) {
   ], supplementDoses: [{ id: 'creatine-am', itemId: 'creatine', plannedQuantity: 5, unit: 'g' }] };
 }
 function fixture(date = DAY) {
-  return change({ schemaVersion: 1, revision: 0, updatedAt: INITIAL, preferences: [], events: [], operationIds: [], plans: [],
+  return checkAllMeals(change({ schemaVersion: 1, revision: 0, updatedAt: INITIAL, preferences: [], events: [], operationIds: [], plans: [],
     items: [item('banana', 3, '条', 'fruit'), item('rice', 1000), item('milk', 1000, 'ml'), item('creatine', 100, 'g', 'supplement')],
     dailyMenuSettlementPolicy: { version: 1, enabled: true, timeZone: 'America/Toronto', startsOn: date,
-      updatedAt: INITIAL, sourceText: "Local fixture: settle the saved menu at day-end, credit prior debits" },
-  }, 'save_meal_plan_draft', { plan: menu(date) });
+      updatedAt: INITIAL, sourceText: "Local fixture: settle checked lines at day-end, credit prior debits" },
+  }, 'save_meal_plan_draft', { plan: menu(date) }));
 }
 function settle(state, fields = {}, at = MIDNIGHT) {
   return change(state, 'settle_daily_menu', { planId: plan(state).id, effectiveDate: DAY,

@@ -189,6 +189,20 @@ test('personal checkbox reminders never change automatic reference selection, am
   assert.deepEqual(mealPatternContext(original, DATE), first);
 });
 
+test('a checked-only accounting receipt cannot teach a completed meal or a familiar day without reports', () => {
+  const menu = settledAutomatic();
+  menu.dailySettlement.basis = 'checked_and_reported';
+  const checked = mealPatternContext(state([menu]), DATE);
+  assert.deepEqual(checked.completeDayReferences, []);
+  assert.deepEqual(checked.recentCompletedMealReferences, []);
+  menu.meals[0].state = 'completed';
+  menu.meals[0].actualEntries = [entry('reported-breakfast')];
+  const reported = mealPatternContext(state([menu]), DATE);
+  assert.equal(reported.recentCompletedMealReferences.length, 1);
+  assert.equal(reported.recentCompletedMealReferences[0].referenceEvidence, 'reported_actual');
+  assert.deepEqual(reported.completeDayReferences, []);
+});
+
 test('pending, unattempted and future automatic menus are not accepted; reported days still precede settled defaults', () => {
   const pending = settledAutomatic('2026-10-24'); pending.dailySettlement.accounting = 'pending_reconciliation';
   const unattempted = settledAutomatic('2026-10-23'); unattempted.dailySettlement.settledAt = null;

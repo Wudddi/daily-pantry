@@ -21,10 +21,53 @@ test('automatic settlement summaries explicitly distinguish accounting from actu
   Object.defineProperty(plan, 'personalFoodChecks', { get() { throw new Error('private reminder was accessed'); } });
   const result = dailyMenuSettlementSummary(plan);
   assert.equal(result.accounting, 'settled'); assert.equal(result.actualReportsIndependent, true);
+  assert.equal(result.basis, 'auto_planned'); assert.equal(Object.hasOwn(result, 'checkedLineCount'), false);
+  assert.match(result.instructions, /Legacy/);
   assert.equal(result.assumedMealCount, 1); assert.equal(result.plannedMealCount, 1);
   assert.match(result.instructions, /not evidence of actual meal completion/); assert.match(result.instructions, /Do not deduct old entries again/);
   assert.equal(Object.hasOwn(result, 'plannedMeals'), false); assert.equal(Object.hasOwn(result, 'personalFoodChecks'), false);
   assert.equal(dailyMenuSettlementSummary({}), undefined);
+});
+
+test('new receipts count frozen checked rows only, independently of live checks and actual reports', () => {
+  const metadata = { ...settlement(), basis: 'checked_and_reported' };
+  metadata.plannedMeals.push({ mealId: 'dinner', plannedItems: [] });
+  const plan = { dailySettlement: metadata };
+  Object.defineProperty(plan, 'personalFoodChecks', { get() { throw new Error('live checks must not rewrite old receipts'); } });
+  const result = dailyMenuSettlementSummary(plan);
+  assert.equal(result.basis, 'checked_and_reported');
+  assert.equal(result.checkedLineCount, 1);
+  assert.equal(result.plannedMealCount, 2);
+  assert.equal(result.actualReportsIndependent, true);
+  assert.match(result.instructions, /do not reopen settlement/);
+  assert(!JSON.stringify(result).includes('food-line'));
+  assert(JSON.stringify(result).length < 800);
+  metadata.plannedMeals[0].plannedItems = [];
+  assert.equal(dailyMenuSettlementSummary(plan).checkedLineCount, 0);
+  delete metadata.plannedMeals[0].plannedItems;
+  assert.equal(dailyMenuSettlementSummary(plan).checkedLineCount, null);
+});
+
+test('planning and focused reads separate the current policy from its original wording and earlier accounting basis', () => {
+  for (const enabled of [true, false]) {
+    const state = fixture();
+    state.dailyMenuSettlementPolicy = { version: 1, enabled, timeZone: 'America/Toronto', startsOn: '2026-10-26',
+      updatedAt: AT, sourceText: 'Original saved-menu setting' };
+    state.plans[0].dailySettlement = settlement();
+    const before = structuredClone(state);
+    const planning = readPlanningInventory(state, {}, AT), edit = readFoodPlanEditContext(state, { planId: 'day' });
+    for (const read of [planning, edit]) {
+      assert.equal(read.dailyMenuSettlementPolicy.enabled, enabled);
+      assert.equal(read.dailyMenuSettlementPolicy.sourceText, 'Original saved-menu setting');
+      assert.equal(read.dailyMenuSettlementPolicy.basis, 'checked_and_reported');
+      assert.match(read.dailyMenuSettlementPolicy.instructions, /Skip unchecked unreported items/);
+      assert.match(read.dailyMenuSettlementPolicy.instructions, /draft blocks settlement/);
+      assert.match(read.dailyMenuSettlementPolicy.instructions, /corrections including zero/);
+      assert.equal((read.plan ?? read.plans[0]).dailySettlement.basis, 'auto_planned');
+      assert(JSON.stringify(read).length <= read.charBudget);
+    }
+    assert.deepEqual(state, before);
+  }
 });
 
 test('summary size is independent of frozen meal bodies and IDs and unknown metadata does not manufacture success', () => {

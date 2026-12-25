@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyMutation} from '../lib/inventory.mjs';
+import {checkAllMeals} from './fixtures/checked-menu.mjs';
 import {previewFoodPlanSync} from '../lib/sync-food-plan.mjs';
 import {intakeDraftView,intakePlanFingerprint,intakeTransferLineId} from '../lib/intake-draft.mjs';
 import {projectCurrentDietPlan} from '../lib/diet-current-plan.mjs';
@@ -209,7 +210,7 @@ test('legacy nested drafts are materialized without replacing the parent actual,
 });
 
 test('later actual correction and day-end settlement still adjust only unaccounted differences after plan sync',()=>{
-  const original=fixture({groups:false,enabled:true}),synced=sync(original);
+  const original=checkAllMeals(fixture({groups:false,enabled:true})),synced=sync(original);
   const corrected=mutate(synced,'record_meal_intake',{planId:ID,mealId:'breakfast',mode:'correct',entries:[{id:'demo-eaten-cereal',itemId:'demo-cereal',quantity:70,unit:'g',sourceText:'DEMO later corrected cumulative amount'}]});
   assert.equal(stock(corrected,'demo-cereal'),stock(synced,'demo-cereal')-10);
   assert.equal(stock(corrected,'demo-fruit'),stock(synced,'demo-fruit'));

@@ -47,16 +47,40 @@ test('settlement controls are collapsed below meal content with the saved status
   }, error: ''}));
   assert.match(enabled, /<summary>Auto settlement on<\/summary>/);
   assert.match(enabled, /Disable auto settlement/);
+  assert.match(enabled, /Automatic settlement counts only saved checked portions and reported intake\. Overlapping amounts count once\./);
+  assert.match(enabled, /Unchecked foods are skipped unless reported\. Final reported amounts, including zero, take priority\./);
+  assert.match(enabled, /A saved intake draft pauses automatic settlement/);
+  assert.doesNotMatch(enabled, /reminders only|deducts the saved menu|Personal checks do not affect inventory/);
+  const beforeStart = renderToStaticMarkup(React.createElement(DietRecords, {state: {
+    revision: 20, plans: [plan()], items: [], dailyMenuSettlementPolicy: { enabled: true, startsOn: '2999-01-01' }
+  }, error: ''}));
+  for (const other of [html, beforeStart]) assert.doesNotMatch(other, /class="food-settlement-note"/);
 });
 
-async function mountDietRecords(state=null) {
+test('settlement history preserves the old basis and explains how to report changes after settlement', () => {
+  for (const accounting of ['settled','pending_reconciliation']) {
+    const render = basis => renderDay(plan({dailySettlement:{basis,accounting,source:'automatic_menu',date:today()}}));
+    const history = render('auto_planned');
+    const checked = render('checked_and_reported');
+    const done = accounting === 'settled';
+    assert.match(history,done ? /Settled from menu · not a reported intake time/ : /Day-end record saved · inventory differences need review/);
+    assert.match(checked,done ? /Settled from saved checks and reported intake/ : /Saved checks and reports · review stock differences/);
+    assert.doesNotMatch(checked, /Settled from menu|Day-end record saved/);
+    for (const result of [history, checked]) {
+      assert.match(result, /Automatic settlement already ran\. New checks do not rerun it\. Report or correct any later intake\./);
+      assert.doesNotMatch(result, /Automatic settlement counts only/);
+    }
+  }
+});
+
+async function mountDietRecords(state=null, mutate) {
   // Isolated top-level hook host, with no system clipboard access.
   const url = await componentUrl('diet-records.tsx');
   const source = Buffer.from(url.split(',')[1], 'base64').toString();
   const host = `
     const cells = [];
     let cursor = 0;
-    export function render(state) { cursor = 0; return DietRecords({state, error:''}); }
+    export function render(state, mutate) { cursor = 0; return DietRecords({state, mutate, error:''}); }
     function useMemo(factory) { return factory(); }
     function useState(initial) {
       const index = cursor++;
@@ -70,9 +94,29 @@ async function mountDietRecords(state=null) {
   const compiled = source.replace(/^import .* from .*react\/index\.js";$/m, '') + host;
   const {render, clipboard} = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64') + (state ? '#checklist' : '#prompt'));
   const nodes = element => React.Children.toArray(element).flatMap(item => React.isValidElement(item) ? [item, ...nodes(item.props.children)] : []);
-  const get = predicate => nodes(render(state)).find(node => predicate(node.props));
-  return {get, clipboard, tree:() => render(state)};
+  const get = predicate => nodes(render(state, mutate)).find(node => predicate(node.props));
+  return {get, clipboard, tree:() => render(state, mutate)};
 }
+
+test('policy changes describe the checked portions rule when enabling and record only the opt-out when disabling', async () => {
+  const writes = [];
+  for (const enabled of [false,true]) {
+    const state = {revision: 20, plans: [plan()], items: [], dailyMenuSettlementPolicy: { enabled, startsOn: '2020-01-01' }};
+    const {get} = await mountDietRecords(state, (...args) => writes.push(args));
+    const toggle = get(props => props.children === (enabled ? 'Disable auto settlement' : 'Allow automatic settlement'));
+    toggle.props.onClick();
+  }
+  assert.equal(writes.length, 2);
+  assert.ok(writes.every(([name]) => name === 'set_daily_menu_settlement_policy'));
+  const [[,on], [,off]] = writes;
+  assert.equal(on.enabled,true);
+  assert.equal(on.startsOn,today());
+  assert.match(on.sourceText,/saved checked portions and explicit food reports only/);
+  assert.match(on.sourceText,/Count overlaps once and adjust only the difference/);
+  assert.equal(off.enabled,false);
+  assert.equal(off.startsOn,'2020-01-01');
+  assert.equal(off.sourceText,'Automatic settlement disabled by the user.');
+});
 
 test('manual corrections stay inside Records and adjustments and share local draft state with intake confirmation',async()=>{
   const state={revision:2,plans:[plan()],items:[],inventoryReconciliationHistory:[],events:[],eventHistory:[]};
@@ -108,6 +152,10 @@ test('planning prompt feedback follows the selected date, including clipboard fa
   const manual = byLabel('Planning prompt').props;
   assert.equal(manual.readOnly, true);
   assert.ok(manual.value.includes(byLabel('Meal date').props.value));
+  assert.match(manual.value, /scheduled settlement counts only saved checked portions and explicit intake reports/);
+  assert.match(manual.value, /Never assume unchecked food was eaten\. A final reported amount, including zero, takes priority/);
+  assert.match(manual.value, /Count overlapping amounts only once and adjust only the difference/);
+  assert.match(manual.value, /Never treat draft quantities or transfers as actual intake/);
   let finish;
   clipboard.writeText = () => new Promise(resolve => { finish = resolve; });
   copy(); nextDate(); finish(); await tick();

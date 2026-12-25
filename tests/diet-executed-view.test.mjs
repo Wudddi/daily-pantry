@@ -53,7 +53,9 @@ test('unreported meals stay on the final plan without requiring a check-in', () 
   const target = meal(), view = mealExecutionView(target), html = render(target);
   assert.equal(view.mode, 'planned');
   assert.deepEqual(view.remainingItems, []);
-  assert.match(html, /110 g/); assert.match(html, /The current menu remains editable\. Personal checks do not affect inventory\. Day-end policy and explicit intake corrections settle separately\./); assert.match(html, /Personal checks do not affect inventory/); assert.match(html, /The current menu remains editable\. Personal checks do not affect inventory\. Day-end policy and explicit intake corrections settle separately\./);
+  assert.match(html, /110 g/);
+  assert.match(html, /Menu edits and checks do not deduct stock immediately\./);
+  assert.match(html, /Scheduled settlement uses only saved checked portions and reported intake\./);
   assert.doesNotMatch(html, /Reported foods|Retained plan/);
 });
 

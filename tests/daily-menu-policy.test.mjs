@@ -35,6 +35,16 @@ test('old processed days cannot starve a new due day and ambiguous canonical dat
   const result=dailyMenuSettlementCandidates(s,'2026-10-27T04:00:00Z');assert.deepEqual(result.candidates.map(p=>p.date),['2026-10-26']);assert.deepEqual(result.ambiguousDates,['2026-10-25']);assert.equal(result.pendingPreviousCount,6);
 });
 
+test('an unresolved intake draft is skipped without blocking another due day', () => {
+  const s = policy(state(), true, '2026-10-01');
+  s.plans = [plan('2026-10-25', { intakeDraft: { id: 'not-submitted' } }), plan('2026-10-26')];
+  const before = structuredClone(s);
+  const due = dailyMenuSettlementCandidates(s, '2026-10-27T04:00:00Z');
+  assert.deepEqual(due.candidates.map(row => row.date), ['2026-10-26']);
+  assert.equal(due.total, 1);
+  assert.deepEqual(s, before);
+});
+
 test('closed actual days cannot fill the seven-candidate batch and starve a later saved menu',()=>{
   const s=policy(state(),true,'2026-10-01');
   s.plans=Array.from({length:12},(_,i)=>plan('2026-10-'+String(i+1).padStart(2,'0'),{status:'closed_with_actuals'}));

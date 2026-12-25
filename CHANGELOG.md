@@ -4,6 +4,10 @@ This log records application changes. Private inventory, health records and audi
 
 ## 2026-12-25
 
+- Limited automatic food settlement to saved checks and explicit intake reports. Matching prior debits offset the confirmed quantity once. Unchecked, unreported menu lines have no effect on stock.
+- Matched moved portions to reports under either their original meal or their displayed meal, including reports added after settlement.
+- Added confirmation counts and a settlement basis to dated previews. Duplicate dates and unsubmitted intake drafts block automatic processing. Replacing a food clears its old check while changing the quantity preserves it.
+- Updated the checklist, Chat guidance and settlement history to distinguish confirmed portions from older menu-based receipts. Existing receipts keep their original basis.
 - Raised the shared inventory limit from 400 to 10,000 records. Current and historical views keep the same IDs, balances, labels, batch notes and accounting links. The header shows how many more records fit.
 - Added searchable, paged history for depleted and archived foods and older activity. Restocks reuse matching products while newly prepared batches keep distinct records.
 - Protected dated preparation batches with estimated nutrition from product restocks. Finished mochi desserts stay out of the baking ingredient list.

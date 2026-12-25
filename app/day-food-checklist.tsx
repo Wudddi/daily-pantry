@@ -21,7 +21,7 @@ import './day-food-checklist.css';
 
 type Latest = { plan: DietPlan; items: FoodItem[]; revision: number };
 export type DayFoodChecklistProps = Latest & {
-  active?: boolean; hasLocalDraft?: boolean;
+  active?: boolean; hasLocalDraft?: boolean; automaticSettlement?: boolean;
   accountingContext?: ChecklistAccountingContext;
   busy: boolean; error?: string; mutate: (action: string, payload: Record<string, unknown>, message: string) => Promise<boolean>;
   refresh: () => Promise<unknown>; getLatest?: () => Latest | null; onOpenAdvanced?: () => void; onAddFood?: (mealId:string)=>void;
@@ -117,7 +117,7 @@ function checklistSections(plan:DietPlan,meal:IntakeDraftMeal):ChecklistSection[
   });
 }
 
-export default function DayFoodChecklist({ plan, items, revision, busy, error = '', mutate, refresh, getLatest, onOpenAdvanced, onAddFood, active = true, hasLocalDraft = false, accountingContext }: DayFoodChecklistProps) {
+export default function DayFoodChecklist({ plan, items, revision, busy, error = '', mutate, refresh, getLatest, onOpenAdvanced, onAddFood, active = true, hasLocalDraft = false, accountingContext, automaticSettlement = false }: DayFoodChecklistProps) {
   const latestRef = useRef<Latest>({ plan, items, revision }); latestRef.current = { plan, items, revision };
   const apiRef = useRef({ mutate, refresh, getLatest }); apiRef.current = { mutate, refresh, getLatest };
   const queueRef = useRef<QueueEntry[]>([]), runningRef = useRef(false), mountedRef = useRef(true);
@@ -422,10 +422,17 @@ export default function DayFoodChecklist({ plan, items, revision, busy, error = 
   }
 
   return <section className="food-checklist" data-checklist-plan={plan.id} aria-label={uiText("Daily food checklist")}>
+    {!readOnly && !closed && (plan.dailySettlement || automaticSettlement) && <p className="food-settlement-note">
+      {plan.dailySettlement
+        ? uiText("Automatic settlement already ran. New checks do not rerun it. Report or correct any later intake.")
+        : plan.intakeDraft
+          ? uiText("A saved intake draft pauses automatic settlement for this day. Review it before the scheduled task runs.")
+          : uiText("Automatic settlement counts only saved checked portions and reported intake. Overlapping amounts count once.")}
+    </p>}
     <div className="food-checklist-plan-tools">
       <span className="food-checklist-status" role="status" title={uiText("Planned food checklist · excludes supplements")}>
         {saving ? <><Loader2 size={12} className="spin"/>{uiText("Saving")}{queued.length > 1 ? " · " + queued.length + uiText(" items") : ''}</>
-          : notice || uiText("Personal checks · inventory unchanged")}
+          : notice || uiText("Checking food does not deduct stock immediately")}
       </span>
       <div className="food-checklist-actions">
         {draftPending && onOpenAdvanced
@@ -721,6 +728,6 @@ export function FoodPlanSyncDialog({plan,items,revision,busy,mutate,onClose,onRe
     {preview?.noChange && !pendingDraft && <p className="food-sync-empty">{hasUnresolvedMeals ? uiText("No safe plan changes can be applied. Review the messages above; the affected meals remain unchanged.") : uiText("The plan already matches the supported intake reports. Nothing needs syncing.")}</p>}
     {changed.length > 0 && <div className="food-sync-meals">{changed.map(meal => <section key={meal.mealId} aria-label={(slots[meal.slot] ?? meal.title) + uiText(" sync changes")}><div className="food-sync-meal-heading"><strong>{slots[meal.slot] ?? meal.title}</strong><span>{meal.state === 'completed' ? uiText("Completed meal · align to report") : uiText("Partial report · retain unreported plan")}</span></div><p className="food-sync-calories">{uiText("Planned food: ")}{total(meal.beforeTotals,'kcal')} kcal → {total(meal.afterTotals,'kcal')} kcal</p><ul>{meal.changes.map((change,index) => <li key={change.lineId+index}><span>{change.name}</span><strong>{change.kind === 'add' ? uiText("Not in plan") : amount(change.beforeQuantity,change.beforeUnit)} → {change.kind === 'remove' ? uiText("Remove from plan") : amount(change.afterQuantity,change.afterUnit)}</strong></li>)}</ul></section>)}</div>}
     {unchanged.length > 0 && <p className="food-sync-unchanged">{uiText("Unchanged meals: ")}{unchanged.map(meal => slots[meal.slot] ?? meal.title).join(' / ')}</p>}
-    <footer><p>{uiText("Only updates the plan. Checking food still remains a personal reminder.")}</p><div><button type="button" className="button secondary" disabled={busy || writing} onClick={onClose}>{unknown ? uiText("Close and review") : uiText("Cancel")}</button>{unknown ? <button type="button" className="button primary" disabled={busy || writing} onClick={() => void apply(true)}>{writing && <Loader2 size={14} className="spin"/>}{uiText("Retry same action")}</button> : <button type="button" className="button primary" disabled={!canApply} onClick={() => void apply()}>{writing ? <Loader2 size={14} className="spin"/> : <Check size={14}/>} {uiText("Apply sync")}</button>}</div></footer>
+    <footer><p>{uiText("Syncing changes the plan only. It does not settle stock.")}</p><div><button type="button" className="button secondary" disabled={busy || writing} onClick={onClose}>{unknown ? uiText("Close and review") : uiText("Cancel")}</button>{unknown ? <button type="button" className="button primary" disabled={busy || writing} onClick={() => void apply(true)}>{writing && <Loader2 size={14} className="spin"/>}{uiText("Retry same action")}</button> : <button type="button" className="button primary" disabled={!canApply} onClick={() => void apply()}>{writing ? <Loader2 size={14} className="spin"/> : <Check size={14}/>} {uiText("Apply sync")}</button>}</div></footer>
   </div></div>;
 }

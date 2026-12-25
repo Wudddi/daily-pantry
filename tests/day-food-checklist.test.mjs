@@ -40,7 +40,8 @@ test('default screen shows every meal as a compact checklist, without numeric in
   assert.equal((html.match(/role="checkbox"/g)||[]).length,12);
   assert.equal((html.match(/class="food-meal-column"/g)||[]).length,2);
   assert.equal((html.match(/Check meal/g)||[]).length,8);
-  assert.match(html,/Personal checks · inventory unchanged/);
+  assert.match(html,/Checking food does not deduct stock immediately/);
+  assert.doesNotMatch(html,/Automatic settlement counts/);
   assert.match(html,/Checked/);assert.match(html,/Unchecked/);
   assert.doesNotMatch(html,/type="number"|Save draft|Cumulative consumed amount|Intake draft/);
   assert.match(html,/Rice/);assert.match(html,/200 g/);assert.deepEqual(state,before);
@@ -54,6 +55,9 @@ test('an older intake draft is never submitted and does not block private checks
   const html=renderToStaticMarkup(React.createElement(Component,props(state)));
   assert.match(html,/Personal checks and meal layout stay editable/);assert.match(html,/Review intake draft/);
   assert.doesNotMatch(html,/class="food-row-main"[^>]*disabled=""/);
+  const scheduled = renderToStaticMarkup(React.createElement(Component,{...props(state),automaticSettlement:true}));
+  assert.match(scheduled,/A saved intake draft pauses automatic settlement for this day/);
+  assert.doesNotMatch(scheduled,/Automatic settlement counts only/);
 });
 
 const hooksUrl='data:text/javascript;base64,'+Buffer.from(`

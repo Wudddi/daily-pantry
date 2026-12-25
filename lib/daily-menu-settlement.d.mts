@@ -1,6 +1,7 @@
-export type DailyMenuSettlement={version:1;date:string;effectiveDate:string;source:'automatic_menu';basis:'auto_planned';policyStartDate:string;
+export type DailyMenuSettlement={version:1;date:string;effectiveDate:string;source:'automatic_menu';basis:'auto_planned'|'checked_and_reported';policyStartDate:string;
   attemptedAt:string;settledAt:string|null;lastReconciledAt:string;plannedFingerprint:string;manualPackageIds?:string[];
-  plannedMeals:{mealId:string;plannedItems:{id:string;itemId:string|null;name?:string;quantity:number;unit:string}[]}[];
+  plannedMeals:{mealId:string;plannedItems:{id:string;itemId:string|null;name?:string;quantity:number;unit:string;displayMealId?:string;syncActualEntryIds?:string[]}[]}[];
+  movedActuals?:{sourceMealId:string;sourceId:string;targetMealId:string}[];
   assumedMealIds:string[];accounting:'settled'|'pending_reconciliation'};
 export function torontoLocalDate(at?:string):string;
 export function dailyMenuPlannedFingerprint(plan:any):string;

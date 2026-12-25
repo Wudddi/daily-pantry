@@ -57,6 +57,7 @@
 
 .food-recipe-toggle{touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}.food-recipe-row.is-dragging{opacity:.45}.food-recipe-row.is-dragging .food-recipe-toggle{cursor:grabbing}
 .food-checklist-plan-tools { margin: .35rem 0 .6rem; gap: .4rem; }
+.food-settlement-note { margin: .4rem 0; color: #3e563d; font-size: .85rem; line-height: 1.5; }
 .food-checklist-status { flex: 1 1 8rem; font-size: .8rem; color: #526d46; line-height: 1.45; }
 .food-checklist-status .spin { display: inline-block; margin-right: .35rem; }
 .food-checklist-actions { display: flex; flex-wrap: wrap; gap: .35rem; }

@@ -74,6 +74,17 @@ test('checking is inert, explicit confirmation applies only outstanding food and
   assert.equal(peek(finished, meal).canApply, false);
 });
 
+test('confirmed food on a separate line of the same meal does not cover another checked serving', () => {
+  let state = change(fixture(), 'patch_meal_plan', {mode:'draft',
+    mealPatches:[{id:'lunch', itemPatches:[food('second-rice', 'rice', 50)]}]});
+  state = confirm(mark(state));
+  assert.equal(stock(state), 280);
+  state = mark(mark(state, 'lunch', ['l1'], false), 'lunch', ['second-rice']);
+  const result = settle(state);
+  assert.equal(stock(result), 230);
+  assert.strictEqual(settle(result), result);
+});
+
 test('prior Chat reports, a tasting and a later full-meal confirmation count each portion once', () => {
   const state = mark(report(report(fixture(), 'rice', 45), 'extra', 15));
   assert.equal(peek(state).extraCount, 1);
@@ -112,9 +123,12 @@ test('skipped and corrected foods never get topped up by checks, finishing a mea
   }
 });
 
-test('midnight charges only the remainder, preserves late corrections and cancellation releases only uneaten assumptions', () => {
+test('midnight charges only the checked remainder, preserves late corrections and cancellation releases only uneaten assumptions', () => {
   const state = mark(fixture());
-  const before = confirm(state), settled = settle(before);
+  const before = mark(mark(confirm(state), 'lunch', ['l2']), 'dinner', ['d1', 'd2']);
+  const midnightReceipt = settle(before);
+  const settled = mark(mark(midnightReceipt, 'lunch', ['l2'], false), 'dinner', ['d1', 'd2'], false);
+  assert.deepEqual(settled.items, midnightReceipt.items);
   assert.equal(stock(settled), 180);
   assert.equal(stock(settled, 'butter'), 30);
   assert.strictEqual(settle(settled), settled);

@@ -143,11 +143,12 @@ test('shortfall audit survives replacement menus and an independent supplement c
 
 test('midnight clamping is explicitly an automatic-menu basis, never new actual facts or personal check changes',()=>{
   let state=fixture();state.dailyMenuSettlementPolicy={version:1,enabled:true,timeZone:'America/Toronto',startsOn:DAY,updatedAt:AT,sourceText:"The user enabled midnight menu settlement"};
-  plan(state).personalFoodChecks={version:1,checks:[],updatedAt:AT};
+  state=apply(state,{action:'set_food_personal_check',planId:'day',mealId:'lunch',wholeMeal:true,checked:true});
   const meals=structuredClone(plan(state).meals),doses=structuredClone(plan(state).supplementDoses),checks=structuredClone(plan(state).personalFoodChecks);
   const payload={action:'settle_daily_menu',planId:'day',effectiveDate:DAY,policyStartDate:DAY,confirmed:true};
   state=apply(state,payload,'2026-10-30T04:00:00.000Z');
   assert.equal(stock(state,'pepper').quantity,0);assert.equal(stock(state,'rice').quantity,900);assert.equal(plan(state).dailySettlement.accounting,'settled');
+  assert.equal(stock(state,'yogurt').quantity,200);
   assert.equal(plan(state).accountingAdjustmentHistory[0].basis,'automatic_menu');assert.deepEqual(plan(state).meals,meals);assert.deepEqual(plan(state).supplementDoses,doses);assert.deepEqual(plan(state).personalFoodChecks,checks);
   const retry=apply(state,payload,'2026-10-30T04:01:00.000Z');assert.strictEqual(retry,state);
 });
